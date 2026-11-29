@@ -11,11 +11,14 @@ import {
   FiFileText,
   FiCheckCircle,
   FiAlertCircle,
-  FiInfo
+  FiInfo,
+  FiArrowRight
 } from 'react-icons/fi';
 import api from '../services/api';
-import './EstadoPostulacion.css';
+// 👇 Usa aquí exactamente el mismo archivo de imagen que tienes en InicioPublico.jsx
+import bgImage from '../assets/herov2.jpg';
 import LogoAquaChile from './LogoAquaChile';
+import './EstadoPostulacion.css';
 
 const ETAPAS_PROCESO = [
   {
@@ -117,30 +120,41 @@ const EstadoPostulacion = () => {
 
   return (
     <div className="estado-page">
+      {/* CAPA DE FONDO CON LA FOTO PRINCIPAL DESENFOCADA */}
+      <div
+        className="estado-bg-blur"
+        style={{ backgroundImage: `url(${bgImage})` }}
+        aria-hidden="true"
+      />
+      <div className="estado-bg-overlay" aria-hidden="true" />
+
+      {/* HEADER TRANSPARENTE */}
       <header className="estado-header">
-        <Link to="/" className="logo-brand">
-          <LogoAquaChile conCaja cajaSize={34} size={19} />
-          <span>AquaChile</span>
+        <Link to="/" className="logo-section" aria-label="AquaChile Inicio">
+          <LogoAquaChile size={28} className="navbar-diamonds" />
+          <span className="logo-text">
+            <span className="cap-big">A</span>QUA<span className="cap-big">C</span>HILE
+          </span>
         </Link>
+
         <Link to="/" className="link-volver">
-          <FiArrowLeft /> Volver al Inicio
+          <FiArrowLeft />
+          <span>Volver al Inicio</span>
         </Link>
       </header>
 
+      {/* CONTENIDO CENTRAL */}
       <main className="estado-container">
-        <div className="estado-search-card">
-          <div className="estado-title-block">
-            <h1>Seguimiento de Postulación</h1>
-            <p>Ingresa tu RUT o nombre completo junto a tu correo electrónico para consultar tu etapa actual.</p>
-          </div>
+        <div className="estado-hero-content">
+          <h1>Seguimiento de Postulación</h1>
+          <p>
+            Ingresa tu RUT o nombre completo junto a tu correo electrónico para consultar en qué etapa se encuentra tu proceso.
+          </p>
+        </div>
 
-          <form
-            onSubmit={handleBuscar}
-            className="estado-search-form"
-            style={{ flexWrap: 'wrap' }}
-            noValidate
-          >
-            <div className="search-input-box" style={{ minWidth: '240px' }}>
+        <div className="estado-search-card">
+          <form onSubmit={handleBuscar} className="estado-search-form" noValidate>
+            <div className="search-input-box">
               <FiUser className="search-field-icon" />
               <input
                 type="text"
@@ -153,7 +167,7 @@ const EstadoPostulacion = () => {
               />
             </div>
 
-            <div className="search-input-box" style={{ minWidth: '240px' }}>
+            <div className="search-input-box">
               <FiMail className="search-field-icon" />
               <input
                 type="email"
@@ -173,7 +187,7 @@ const EstadoPostulacion = () => {
           </form>
 
           {errorMsg && (
-            <div className="estado-error-alert">
+            <div className="estado-error-alert" role="alert">
               <FiAlertCircle />
               <span>{errorMsg}</span>
             </div>
@@ -193,7 +207,8 @@ const EstadoPostulacion = () => {
                   con los datos ingresados al postular.
                 </p>
                 <Link to="/cargos" className="btn-ir-cargos">
-                  Ver Oportunidades Laborales
+                  <span>Ver Oportunidades Laborales</span>
+                  <FiArrowRight />
                 </Link>
               </div>
             ) : (
@@ -253,6 +268,10 @@ const EstadoPostulacion = () => {
           </div>
         )}
       </main>
+
+      <footer className="footer-landing">
+        <p>© AquaChile S.A. — Todos los derechos reservados</p>
+      </footer>
     </div>
   );
 };

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import ScrollToTop from './componentes/ScrollToTop';
 import InicioPublico from './componentes/InicioPublico';
 import PostulacionPublica from './componentes/PostulacionPublica';
 import DashboardPsicologo from './componentes/DashboardPsicologo';
@@ -37,6 +38,7 @@ function App() {
 
   return (
     <div style={{ width: '100%', minHeight: '100vh', backgroundColor: '#0b192c', overflowX: 'clip' }}>
+      <ScrollToTop />
       <Routes>
         <Route path="/" element={<InicioPublico />} />
         <Route path="/postular" element={<PostulacionPublica />} />
