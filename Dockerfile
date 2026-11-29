@@ -16,7 +16,8 @@ RUN npm run build
 FROM maven:3.9.6-eclipse-temurin-21 AS backend-build
 WORKDIR /app/backend
 COPY Backend/pom.xml ./
-RUN mvn dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn dependency:go-offline -Dmaven.wagon.http.retryHandler.count=5
 COPY Backend/src ./src
 # Copiamos React compilado a los recursos estáticos de Spring Boot
 COPY --from=frontend-build /app/frontend/dist ./src/main/resources/static
