@@ -234,7 +234,7 @@ const SobreNosotros = () => {
         <div className="sobre-inner">
           <div className="empresa-split-grid">
             <div className="empresa-copy-col">
-              <span className="sobre-pill-orange">Nuestra Empresa</span>
+              <span className="sobre-pill-orange">Dónde operamos</span>
               <h2>Nacidos en el sur de Chile, líderes hacia el mundo</h2>
               <p>
                 Somos una compañía nacida y profundamente comprometida con el sur austral. Como resultado de la integración de <strong>AquaChile, Los Fiordos, Salmones Magallanes y Friosur</strong>, nos hemos consolidado como el mayor productor de salmón en Chile y el segundo a nivel mundial.
@@ -285,7 +285,7 @@ const SobreNosotros = () => {
 
         <div className="sobre-inner">
           <div className="operaciones-header">
-            <span className="operaciones-eyebrow">Dónde Operamos</span>
+            <span className="operaciones-eyebrow">Nuestra empresa</span>
             <h2>Cadena Productiva Integrada</h2>
             <p>
               Controlamos todo el ciclo de vida del salmón con infraestructura propia en el sur de Chile, asegurando frescura, bienestar animal y trazabilidad de extremo a extremo.

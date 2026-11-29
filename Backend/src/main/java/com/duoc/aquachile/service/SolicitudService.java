@@ -10,16 +10,18 @@ import com.duoc.aquachile.model.Candidato;
 import com.duoc.aquachile.model.EstadoSolicitud;
 import com.duoc.aquachile.model.SolicitudEvaluacion;
 import com.duoc.aquachile.model.Usuario;
+import com.duoc.aquachile.repository.CandidatoRepository;
 import com.duoc.aquachile.repository.SolicitudRepository;
 import com.duoc.aquachile.repository.UsuarioRepository;
 import com.duoc.aquachile.service.integration.AiService;
 import com.duoc.aquachile.service.integration.EmailService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -29,6 +31,7 @@ public class SolicitudService {
 
     private final SolicitudRepository solicitudRepository;
     private final CandidatoService candidatoService;
+    private final CandidatoRepository candidatoRepository;
     private final UsuarioRepository usuarioRepository;
     private final AiService aiService;
     private final EmailService emailService;
@@ -36,11 +39,13 @@ public class SolicitudService {
     public SolicitudService(
             SolicitudRepository solicitudRepository,
             CandidatoService candidatoService,
+            CandidatoRepository candidatoRepository,
             UsuarioRepository usuarioRepository,
             AiService aiService,
             EmailService emailService) {
         this.solicitudRepository = solicitudRepository;
         this.candidatoService = candidatoService;
+        this.candidatoRepository = candidatoRepository;
         this.usuarioRepository = usuarioRepository;
         this.aiService = aiService;
         this.emailService = emailService;
@@ -50,7 +55,6 @@ public class SolicitudService {
     public SolicitudEvaluacion agendarEntrevista(Long id, EntrevistaRequestDTO dto) {
         SolicitudEvaluacion solicitud = obtenerPorId(id);
 
-        // Detectar si ya existía una entrevista previa (reprogramación)
         boolean esReprogramacion = solicitud.getFechaEntrevista() != null;
 
         solicitud.setFechaEntrevista(dto.getFechaHora());
@@ -74,7 +78,6 @@ public class SolicitudService {
 
         solicitud = solicitudRepository.save(solicitud);
 
-        // Enviar correo de invitación / reprogramación con .ics adjunto en segundo plano
         if (solicitud.getCandidato() != null
                 && solicitud.getCandidato().getCorreo() != null
                 && !solicitud.getCandidato().getCorreo().isBlank()) {
@@ -128,7 +131,6 @@ public class SolicitudService {
 
         SolicitudEvaluacion guardada = solicitudRepository.save(solicitud);
 
-        // Enviar correo de confirmación de postulación en segundo plano
         if (candidato.getCorreo() != null && !candidato.getCorreo().isBlank()) {
             String correo = candidato.getCorreo();
             String nombre = candidato.getNombre();
@@ -255,9 +257,17 @@ public class SolicitudService {
         return solicitudRepository.save(solicitud);
     }
 
+    @Transactional
     public void eliminarSolicitud(Long id) {
         SolicitudEvaluacion solicitud = obtenerPorId(id);
+        Long candidatoId = solicitud.getCandidato() != null ? solicitud.getCandidato().getId() : null;
+
         solicitudRepository.delete(solicitud);
+        solicitudRepository.flush();
+
+        if (candidatoId != null && !solicitudRepository.existsByCandidatoId(candidatoId)) {
+            candidatoRepository.deleteById(candidatoId);
+        }
     }
 
     public SolicitudEvaluacion consultarSolicitudPublica(String identificador, String correo) {
@@ -288,6 +298,7 @@ public class SolicitudService {
         }
         return List.of();
     }
+
     @Transactional
     public SolicitudEvaluacion desasignarSolicitud(Long id, String correoUsuario, boolean esAdmin) {
         SolicitudEvaluacion solicitud = obtenerPorId(id);
