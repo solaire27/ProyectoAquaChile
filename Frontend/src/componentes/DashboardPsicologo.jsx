@@ -1,14 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
     FiTrello, FiPieChart, FiPlus, FiLogOut,
     FiClock, FiCheckCircle, FiAlertCircle,
     FiCpu, FiTrash2, FiX, FiAlignLeft,
-    FiUserCheck, FiFileText, FiUploadCloud,
-    FiUser, FiMail, FiPhone, FiCreditCard, FiBriefcase,
+    FiUserCheck, FiFileText, FiBriefcase,
     FiCalendar, FiRefreshCw, FiUsers, FiUserPlus,
     FiExternalLink, FiPrinter, FiInfo, FiShield, FiInbox,
-    FiCornerUpLeft, FiMessageSquare
+    FiCornerUpLeft, FiMessageSquare, FiArchive, FiLock
 } from 'react-icons/fi';
 import api from '../services/api';
 import { analizarEstadoIa, parsearAnalisisIa } from '../utils/iaHelper';
@@ -19,16 +18,15 @@ import DirectorioCandidatos from './DirectorioCandidatos';
 import GestionUsuarios from './GestionUsuarios';
 import CalendarioEntrevistas from './CalendarioEntrevistas';
 import BandejaPostulaciones from './BandejaPostulaciones';
+import PostulacionesFinalizadas from './PostulacionesFinalizadas';
+import NuevaPostulacion from './NuevaPostulacion';
 import {
-    SelectorFechaNacimiento,
     SelectorFechaEntrevista,
     SelectorHoraEntrevista
 } from './SelectorFecha';
 import './DashboardPsicologo.css';
 import AquaLoader from './AquaLoader';
 import LogoAquaChile from './LogoAquaChile';
-
-const MAX_PDF_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const opcionesCargos = {
     Operativo: ['Operario de Planta', 'Asistente de Producción', 'Técnico de Mantenimiento', 'Operario de Grúa'],
@@ -100,12 +98,17 @@ const resolverVistaDesdeRuta = (pathname) => {
     const limpia = pathname.replace(/\/+$/, '');
     if (limpia === '/dashboard/bandeja') return 'bandeja';
     if (limpia === '/dashboard/kanban') return 'board';
+    if (limpia === '/dashboard/finalizadas') return 'finalizadas';
+    if (limpia === '/dashboard/nueva-postulacion') return 'nueva-postulacion';
     if (limpia === '/dashboard/calendario') return 'calendario';
     if (limpia === '/dashboard/candidatos') return 'candidatos';
     if (limpia === '/dashboard/ofertas') return 'ofertas';
     if (limpia === '/dashboard/equipo') return 'usuarios';
     return 'overview';
 };
+
+const tieneResponsable = (sol) =>
+    Boolean(sol && (sol.responsableId !== null && sol.responsableId !== undefined || sol.nombreResponsable));
 
 const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     const location = useLocation();
@@ -123,6 +126,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     const [busqueda, setBusqueda] = useState('');
     const [filtroFamilia, setFiltroFamilia] = useState('TODAS');
     const [filtroFecha, setFiltroFecha] = useState('TODAS');
+    const [filtroPsicologoKanban, setFiltroPsicologoKanban] = useState('TODOS');
 
     const [solicitudSeleccionada, setSolicitudSeleccionada] = useState(null);
     const [confirmarModal, setConfirmarModal] = useState({ isOpen: false, solicitudId: null });
@@ -145,24 +149,12 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     });
     const [agendandoEntrevista, setAgendandoEntrevista] = useState(false);
 
-    const [crearModalOpen, setCrearModalOpen] = useState(false);
-    const [errorCrear, setErrorCrear] = useState('');
-    const [nuevaPostulacion, setNuevaPostulacion] = useState({
-        rut: '',
-        nombre: '',
-        fechaNacimiento: '',
-        correo: '',
-        telefono: '',
-        familiaCargo: 'Operativo',
-        cargoPostulacion: opcionesCargos['Operativo'][0]
-    });
-    const [cvFile, setCvFile] = useState(null);
-    const [guardandoPostulacion, setGuardandoPostulacion] = useState(false);
-
     const rolActual = usuario?.rol || 'PSICOLOGO';
     const esAdmin = rolActual === 'ADMIN';
     const esAnalista = rolActual === 'ANALISTA';
     const puedeGestionarFlujo = !esAnalista;
+    const puedeCrearPostulacion = esAdmin || esAnalista;
+    const veTodosLosTableros = esAdmin || esAnalista;
 
     const vistaActiva = resolverVistaDesdeRuta(location.pathname);
 
@@ -172,8 +164,10 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
             navigate('/dashboard', { replace: true });
         } else if (esAnalista && (vistaActiva === 'bandeja' || vistaActiva === 'calendario')) {
             navigate('/dashboard', { replace: true });
+        } else if (!puedeCrearPostulacion && vistaActiva === 'nueva-postulacion') {
+            navigate('/dashboard', { replace: true });
         }
-    }, [vistaActiva, esAdmin, esAnalista, navigate]);
+    }, [vistaActiva, esAdmin, esAnalista, puedeCrearPostulacion, navigate]);
 
     const columnas = [
         { key: 'NUEVA_POSTULACION', titulo: 'Nuevas Postulaciones', color: '#38bdf8' },
@@ -266,11 +260,15 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
             mostrarToast('No se pudo identificar tu usuario para asignar el caso.', 'error');
             return;
         }
+        if (sol.estado === 'FINALIZADA') {
+            mostrarToast('Esta postulación ya está finalizada.', 'error');
+            return;
+        }
 
         setTomandoId(sol.id);
 
         try {
-            // Mantiene el estado original (NUEVA_POSTULACION) al pasar al Kanban propio
+            // Mantiene el estado NUEVA_POSTULACION al pasar al Tablero Kanban del responsable
             const { data } = await api.patch(`/solicitudes/${sol.id}/estado`, {
                 estado: sol.estado,
                 responsableId: usuario.id
@@ -285,7 +283,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
 
             await cargarMetricasEquipo();
             mostrarToast(
-                `Aceptaste a ${sol.nombreCandidato}. Ya aparece en tu Tablero Kanban en "Nuevas Postulaciones".`,
+                `Aceptaste a ${sol.nombreCandidato}. Ya aparece en el Tablero Kanban en "Nuevas Postulaciones".`,
                 'success'
             );
         } catch (error) {
@@ -301,7 +299,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
 
     const confirmarDevolverABandeja = async () => {
         const sol = desasignarModal.solicitud;
-        if (!sol) return;
+        if (!sol || sol.estado === 'FINALIZADA') return;
         setDesasignando(true);
 
         try {
@@ -369,6 +367,8 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     };
 
     const abrirModalEntrevista = (sol, moverAEnProceso = false) => {
+        if (!sol || sol.estado === 'FINALIZADA') return;
+
         const fechaBase = sol.fechaEntrevista
             ? new Date(sol.fechaEntrevista)
             : new Date(Date.now() + 86400000);
@@ -397,7 +397,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     const agendarEntrevista = async (e) => {
         e.preventDefault();
         const sol = entrevistaModal.solicitud;
-        if (!sol || !datosEntrevista.fecha || !datosEntrevista.hora) {
+        if (!sol || sol.estado === 'FINALIZADA' || !datosEntrevista.fecha || !datosEntrevista.hora) {
             mostrarToast('Selecciona la fecha y hora de la entrevista.', 'error');
             return;
         }
@@ -429,7 +429,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
 
             await cargarMetricasEquipo();
             const movido = entrevistaModal.moverAEnProceso;
-            cerrarModalEntrevista(); // Cierre automático al agendar con éxito
+            cerrarModalEntrevista();
             mostrarToast(
                 movido
                     ? 'Entrevista agendada y candidato movido a "En Evaluación Psicológica".'
@@ -553,6 +553,11 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
 
     const handleDropTarjeta = (id, estadoActual, nuevoEstado) => {
         if (!puedeGestionarFlujo || !id || estadoActual === nuevoEstado) return;
+        if (estadoActual === 'FINALIZADA') {
+            mostrarToast('Las postulaciones finalizadas están bloqueadas y no se pueden mover.', 'error');
+            return;
+        }
+
         if (nuevoEstado === 'FINALIZADA') {
             setConfirmarModal({ isOpen: true, solicitudId: id });
         } else if (nuevoEstado === 'EN_PROCESO') {
@@ -569,11 +574,16 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
 
     const cambiarEstadoDesdeModal = (id, nuevoEstado) => {
         if (!puedeGestionarFlujo) return;
+        const sol = solicitudes.find(s => s.id.toString() === id.toString());
+        if (sol?.estado === 'FINALIZADA') {
+            mostrarToast('Las postulaciones finalizadas están bloqueadas y no se pueden mover.', 'error');
+            return;
+        }
+
         if (nuevoEstado === 'FINALIZADA') {
             setSolicitudSeleccionada(null);
             setConfirmarModal({ isOpen: true, solicitudId: id });
         } else if (nuevoEstado === 'EN_PROCESO') {
-            const sol = solicitudes.find(s => s.id.toString() === id.toString());
             if (sol && !sol.fechaEntrevista) {
                 setSolicitudSeleccionada(null);
                 abrirModalEntrevista(sol, true);
@@ -592,13 +602,18 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     };
 
     const actualizarEstado = async (id, nuevoEstado) => {
+        const solActual = solicitudes.find(s => s.id.toString() === id.toString());
+        if (solActual?.estado === 'FINALIZADA') {
+            mostrarToast('Esta postulación ya está finalizada y no puede cambiar de estado.', 'error');
+            return;
+        }
+
         const disparaIa = nuevoEstado === 'PENDIENTE' || nuevoEstado === 'EN_PROCESO';
         if (disparaIa) {
             setAnalizandoIaId(id);
         }
 
         try {
-            const solActual = solicitudes.find(s => s.id.toString() === id.toString());
             const payload = { estado: nuevoEstado };
             if (!solActual?.responsableId && usuario?.id) {
                 payload.responsableId = usuario.id;
@@ -650,7 +665,10 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                 observaciones: datosEvaluacion.observaciones
             });
             cerrarModalEvaluacion();
-            mostrarToast('Dictamen psicolaboral guardado y proceso finalizado.', 'success');
+            mostrarToast(
+                'Dictamen guardado. La postulación se archivó automáticamente en "Postulaciones Finalizadas".',
+                'success'
+            );
             await fetchSolicitudes(true);
         } catch (error) {
             console.error('Error al registrar evaluación:', error);
@@ -692,137 +710,84 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         }
     };
 
-    const abrirModalCrear = () => {
-        setErrorCrear('');
-        setCrearModalOpen(true);
+    const handlePostulacionCreada = async (payload) => {
+        mostrarToast(
+            `Postulación de ${payload.nombre} ingresada en la Bandeja sin Asignar.`,
+            'success'
+        );
+        await fetchSolicitudes(true);
     };
 
-    const handleCrearChange = (e) => {
-        const { name, value } = e.target;
-        setErrorCrear('');
-        if (name === 'familiaCargo') {
-            setNuevaPostulacion({
-                ...nuevaPostulacion,
-                familiaCargo: value,
-                cargoPostulacion: opcionesCargos[value][0]
+    const listaSegura = Array.isArray(solicitudes) ? solicitudes : [];
+
+    // Lista deduplicada de psicólogos/responsables para filtros de ADMIN y ANALISTA
+    const psicologosOpciones = useMemo(() => {
+        const mapa = new Map();
+
+        if (Array.isArray(metricasEquipo?.psicologos)) {
+            metricasEquipo.psicologos.forEach(psi => {
+                if (psi?.psicologoId !== undefined && psi?.psicologoId !== null) {
+                    const idStr = String(psi.psicologoId);
+                    const esYo = usuario?.id && Number(usuario.id) === Number(psi.psicologoId);
+                    mapa.set(idStr, {
+                        id: idStr,
+                        nombre: psi.nombre || `Psicólogo #${idStr}`,
+                        etiqueta: esYo ? `${psi.nombre} (Mi tablero)` : psi.nombre
+                    });
+                }
             });
-        } else {
-            setNuevaPostulacion({ ...nuevaPostulacion, [name]: value });
-        }
-    };
-
-    const handleModalCvChange = (e) => {
-        const archivo = e.target.files[0];
-        setErrorCrear('');
-        if (!archivo) {
-            setCvFile(null);
-            return;
         }
 
-        const esPdf =
-            archivo.type === 'application/pdf' ||
-            archivo.name.toLowerCase().endsWith('.pdf');
-
-        if (!esPdf) {
-            setCvFile(null);
-            e.target.value = '';
-            setErrorCrear('Solo se permiten archivos en formato PDF.');
-            return;
-        }
-
-        if (archivo.size > MAX_PDF_SIZE_BYTES) {
-            setCvFile(null);
-            e.target.value = '';
-            setErrorCrear('El archivo PDF supera el tamaño máximo permitido de 5 MB.');
-            return;
-        }
-
-        setCvFile(archivo);
-    };
-
-    const handleCrearSubmit = async (e) => {
-        e.preventDefault();
-        const rutLimpio = nuevaPostulacion.rut.trim();
-        const rutRegex = /^[0-9.]+-[0-9kK]{1}$/;
-
-        if (!rutLimpio || !rutRegex.test(rutLimpio)) {
-            setErrorCrear('Ingresa un RUT válido con guion y dígito verificador (Ej: 12345678-9).');
-            return;
-        }
-        if (!nuevaPostulacion.nombre.trim()) {
-            setErrorCrear('El nombre completo del candidato es obligatorio.');
-            return;
-        }
-        if (!nuevaPostulacion.fechaNacimiento) {
-            setErrorCrear('La fecha de nacimiento es obligatoria.');
-            return;
-        }
-        if (!nuevaPostulacion.correo.trim()) {
-            setErrorCrear('El correo electrónico es obligatorio.');
-            return;
-        }
-        if (cvFile && cvFile.size > MAX_PDF_SIZE_BYTES) {
-            setErrorCrear('El archivo PDF supera el tamaño máximo permitido de 5 MB.');
-            return;
-        }
-
-        setGuardandoPostulacion(true);
-
-        try {
-            const data = new FormData();
-            data.append('candidato', new Blob([JSON.stringify(nuevaPostulacion)], { type: 'application/json' }));
-            if (cvFile) {
-                data.append('cv', cvFile);
+        listaSegura.forEach(sol => {
+            if (sol?.responsableId !== undefined && sol?.responsableId !== null) {
+                const idStr = String(sol.responsableId);
+                if (!mapa.has(idStr)) {
+                    const nombre = sol.nombreResponsable || `Responsable #${idStr}`;
+                    const esYo = usuario?.id && Number(usuario.id) === Number(sol.responsableId);
+                    mapa.set(idStr, {
+                        id: idStr,
+                        nombre,
+                        etiqueta: esYo ? `${nombre} (Mi tablero)` : nombre
+                    });
+                }
             }
-
-            await api.post('/postulaciones/public', data, {
-                headers: { 'Content-Type': 'multipart/form-data' }
-            });
-
-            limpiarFormulario();
-            mostrarToast('Postulación registrada en la Bandeja sin Asignar.', 'success');
-            await fetchSolicitudes(true);
-        } catch (error) {
-            console.error('Error al crear postulación:', error);
-            setErrorCrear(
-                error.response?.data?.message ||
-                'No se pudo registrar la postulación. Verifica que el RUT no tenga ya una solicitud para este mismo cargo.'
-            );
-            setGuardandoPostulacion(false);
-        }
-    };
-
-    const limpiarFormulario = () => {
-        setGuardandoPostulacion(false);
-        setCrearModalOpen(false);
-        setErrorCrear('');
-        setNuevaPostulacion({
-            rut: '',
-            nombre: '',
-            fechaNacimiento: '',
-            correo: '',
-            telefono: '',
-            familiaCargo: 'Operativo',
-            cargoPostulacion: opcionesCargos['Operativo'][0]
         });
-        setCvFile(null);
-    };
+
+        return Array.from(mapa.values()).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    }, [metricasEquipo, listaSegura, usuario]);
 
     if (loading && solicitudes.length === 0) {
         return <AquaLoader mensaje="Cargando espacio de trabajo de AquaChile..." />;
     }
 
-    const listaSegura = Array.isArray(solicitudes) ? solicitudes : [];
-
-    // Cola compartida de postulaciones activas sin responsable asignado
+    // 1) Cola compartida de postulaciones activas SIN responsable asignado
     const solicitudesSinAsignar = listaSegura.filter(
-        s => !s.responsableId && !s.nombreResponsable && s.estado !== 'FINALIZADA'
+        s => !tieneResponsable(s) && s.estado !== 'FINALIZADA'
     );
 
-    // Espacio según rol: ADMIN y ANALISTA ven todo; PSICOLOGO solo sus casos asignados
-    const solicitudesEspacio = (esAdmin || esAnalista)
+    // 2) Espacio de métricas/resumen según rol
+    const solicitudesEspacio = veTodosLosTableros
         ? listaSegura
         : listaSegura.filter(esResponsableActual);
+
+    // 3) Tablero Kanban: SOLO postulaciones aceptadas (con responsable) y NO finalizadas
+    //    - ADMIN y ANALISTA ven los tableros asignados (y filtran por psicólogo)
+    //    - PSICOLOGO ve únicamente sus casos asignados activos
+    const solicitudesKanbanActivas = veTodosLosTableros
+        ? listaSegura.filter(s => tieneResponsable(s) && s.estado !== 'FINALIZADA')
+        : listaSegura.filter(s => esResponsableActual(s) && s.estado !== 'FINALIZADA');
+
+    // 4) Archivo de Postulaciones Finalizadas según rol
+    const solicitudesFinalizadasVisibles = veTodosLosTableros
+        ? listaSegura.filter(s => s.estado === 'FINALIZADA')
+        : listaSegura.filter(s => s.estado === 'FINALIZADA' && esResponsableActual(s));
+
+    const totalFinalizadasSegunFiltroKanban =
+        veTodosLosTableros && filtroPsicologoKanban !== 'TODOS'
+            ? solicitudesFinalizadasVisibles.filter(
+                  s => String(s.responsableId) === String(filtroPsicologoKanban)
+              ).length
+            : solicitudesFinalizadasVisibles.length;
 
     const areasDisponibles = Array.from(
         new Set([
@@ -847,17 +812,24 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         return true;
     };
 
-    const solicitudesFiltradasKanban = solicitudesEspacio.filter(sol => {
+    const solicitudesFiltradasKanban = solicitudesKanbanActivas.filter(sol => {
         const query = busqueda.toLowerCase();
         const coincideTexto =
             (sol.nombreCandidato || '').toLowerCase().includes(query) ||
             (sol.cargo || '').toLowerCase().includes(query) ||
+            (sol.nombreResponsable || '').toLowerCase().includes(query) ||
             `#sol-${sol.id}`.includes(query);
         const coincideFamilia = filtroFamilia === 'TODAS' || sol.familiaCargo === filtroFamilia;
-        return coincideTexto && coincideFamilia && coincideFiltroFecha(sol.fechaSolicitud);
+        const coincidePsicologo =
+            !veTodosLosTableros ||
+            filtroPsicologoKanban === 'TODOS' ||
+            String(sol.responsableId) === String(filtroPsicologoKanban);
+        return coincideTexto && coincideFamilia && coincidePsicologo && coincideFiltroFecha(sol.fechaSolicitud);
     });
 
     const totalEntrevistasVisibles = solicitudesEspacio.filter(s => Boolean(s.fechaEntrevista)).length;
+
+    const estaFinalizadaModal = solicitudSeleccionada?.estado === 'FINALIZADA';
 
     const infoIaModal = solicitudSeleccionada
         ? analizarEstadoIa(solicitudSeleccionada.recomendacionIa)
@@ -876,8 +848,8 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     const puedeDevolverModal =
         solicitudSeleccionada &&
         puedeGestionarFlujo &&
-        Boolean(solicitudSeleccionada.responsableId || solicitudSeleccionada.nombreResponsable) &&
-        solicitudSeleccionada.estado !== 'FINALIZADA' &&
+        tieneResponsable(solicitudSeleccionada) &&
+        !estaFinalizadaModal &&
         (esAdmin || esResponsableActual(solicitudSeleccionada));
 
     const badgePortal = esAdmin
@@ -901,9 +873,14 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                 </div>
 
                 <div className="topbar-right">
-                    <button onClick={abrirModalCrear} className="btn-trello-create">
-                        <FiPlus /> Nueva Postulación
-                    </button>
+                    {puedeCrearPostulacion && (
+                        <button
+                            onClick={() => navigate('/dashboard/nueva-postulacion')}
+                            className="btn-trello-create"
+                        >
+                            <FiPlus /> Nueva Postulación
+                        </button>
+                    )}
 
                     <div className="user-profile-chip">
                         <div className="user-avatar">
@@ -931,6 +908,15 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                         <FiPieChart /> <span>Resumen y Métricas</span>
                     </button>
 
+                    {puedeCrearPostulacion && (
+                        <button
+                            className={`sidebar-nav-item ${vistaActiva === 'nueva-postulacion' ? 'active' : ''}`}
+                            onClick={() => navigate('/dashboard/nueva-postulacion')}
+                        >
+                            <FiPlus /> <span>Nueva Postulación</span>
+                        </button>
+                    )}
+
                     {!esAnalista && (
                         <button
                             className={`sidebar-nav-item ${vistaActiva === 'bandeja' ? 'active' : ''}`}
@@ -947,8 +933,16 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                         className={`sidebar-nav-item ${vistaActiva === 'board' ? 'active' : ''}`}
                         onClick={() => navigate('/dashboard/kanban')}
                     >
-                        <FiTrello /> <span>{esAdmin || esAnalista ? 'Tablero Kanban' : 'Mi Tablero Kanban'}</span>
-                        <span className="sidebar-pill">{solicitudesEspacio.length}</span>
+                        <FiTrello /> <span>{veTodosLosTableros ? 'Tablero Kanban' : 'Mi Tablero Kanban'}</span>
+                        <span className="sidebar-pill">{solicitudesKanbanActivas.length}</span>
+                    </button>
+
+                    <button
+                        className={`sidebar-nav-item ${vistaActiva === 'finalizadas' ? 'active' : ''}`}
+                        onClick={() => navigate('/dashboard/finalizadas')}
+                    >
+                        <FiArchive /> <span>Finalizadas</span>
+                        <span className="sidebar-pill pill-success">{solicitudesFinalizadasVisibles.length}</span>
                     </button>
 
                     {!esAnalista && (
@@ -1010,7 +1004,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                 <div className="portal-content-area">
                     {vistaActiva === 'overview' && (
                         <MetricasPsicologo
-                            esAdmin={esAdmin || esAnalista}
+                            esAdmin={veTodosLosTableros}
                             metricasEquipo={metricasEquipo}
                             solicitudes={solicitudesEspacio}
                             solicitudesFiltradas={solicitudesEspacio}
@@ -1019,7 +1013,17 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                             obtenerColorFamilia={obtenerColorFamilia}
                             obtenerIniciales={obtenerIniciales}
                             onIrAlTablero={() => navigate('/dashboard/kanban')}
+                            onIrABandeja={!esAnalista ? () => navigate('/dashboard/bandeja') : undefined}
                             onSeleccionarSolicitud={setSolicitudSeleccionada}
+                        />
+                    )}
+
+                    {vistaActiva === 'nueva-postulacion' && puedeCrearPostulacion && (
+                        <NuevaPostulacion
+                            opcionesCargos={opcionesCargos}
+                            puedeVerBandeja={!esAnalista}
+                            onPostulacionCreada={handlePostulacionCreada}
+                            onIrABandeja={() => navigate('/dashboard/bandeja')}
                         />
                     )}
 
@@ -1037,7 +1041,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
 
                     {vistaActiva === 'board' && (
                         <TableroKanban
-                            solicitudes={solicitudesEspacio}
+                            solicitudes={solicitudesKanbanActivas}
                             solicitudesFiltradas={solicitudesFiltradasKanban}
                             columnas={columnas}
                             areasDisponibles={areasDisponibles}
@@ -1048,12 +1052,29 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                             setFiltroFamilia={setFiltroFamilia}
                             filtroFecha={filtroFecha}
                             setFiltroFecha={setFiltroFecha}
+                            mostrarFiltroPsicologo={veTodosLosTableros}
+                            psicologosOpciones={psicologosOpciones}
+                            filtroPsicologo={filtroPsicologoKanban}
+                            setFiltroPsicologo={setFiltroPsicologoKanban}
+                            totalFinalizadas={totalFinalizadasSegunFiltroKanban}
+                            onIrAFinalizadas={() => navigate('/dashboard/finalizadas')}
                             analizandoIaId={analizandoIaId}
                             obtenerIniciales={obtenerIniciales}
                             soloLectura={esAnalista}
                             onSeleccionarSolicitud={setSolicitudSeleccionada}
-                            onAbrirCrearEnColumna={abrirModalCrear}
                             onDropTarjeta={handleDropTarjeta}
+                        />
+                    )}
+
+                    {vistaActiva === 'finalizadas' && (
+                        <PostulacionesFinalizadas
+                            solicitudesFinalizadas={solicitudesFinalizadasVisibles}
+                            mostrarFiltroPsicologo={veTodosLosTableros}
+                            psicologosOpciones={psicologosOpciones}
+                            areasDisponibles={areasDisponibles}
+                            obtenerColorFamilia={obtenerColorFamilia}
+                            obtenerIniciales={obtenerIniciales}
+                            onSeleccionarSolicitud={setSolicitudSeleccionada}
                         />
                     )}
 
@@ -1084,156 +1105,6 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                 </div>
             </div>
 
-            {/* ================= MODAL CREAR NUEVA POSTULACIÓN ================= */}
-            {crearModalOpen && (
-                <div className="modal-overlay" onClick={() => setCrearModalOpen(false)}>
-                    <div className="modern-create-modal" onClick={(e) => e.stopPropagation()}>
-                        <div className="create-modal-header">
-                            <div className="create-header-title">
-                                <div className="create-icon-badge"><FiPlus /></div>
-                                <div>
-                                    <h3>Registrar Nueva Postulación</h3>
-                                    <p>Ingresará en la <strong>Bandeja sin Asignar</strong> lista para ser tomada por un psicólogo.</p>
-                                </div>
-                            </div>
-                            <button className="trello-modal-close" onClick={() => setCrearModalOpen(false)}>
-                                <FiX />
-                            </button>
-                        </div>
-
-                        {errorCrear && (
-                            <div className="create-error-banner">
-                                <FiAlertCircle />
-                                <span>{errorCrear}</span>
-                            </div>
-                        )}
-
-                        <form onSubmit={handleCrearSubmit} className="create-modal-form" noValidate>
-                            <div className="create-form-grid-2">
-                                <div className="create-field">
-                                    <label><FiCreditCard /> RUT del Candidato <span>*</span></label>
-                                    <input
-                                        type="text"
-                                        name="rut"
-                                        value={nuevaPostulacion.rut}
-                                        onChange={handleCrearChange}
-                                        placeholder="Ej: 18456789-K"
-                                        maxLength={12}
-                                        required
-                                    />
-                                </div>
-                                <div className="create-field">
-                                    <label><FiUser /> Nombre Completo <span>*</span></label>
-                                    <input
-                                        type="text"
-                                        name="nombre"
-                                        value={nuevaPostulacion.nombre}
-                                        onChange={handleCrearChange}
-                                        placeholder="Ej: Sofía Vargas"
-                                        required
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="create-form-grid-2">
-                                <div className="create-field">
-                                    <label><FiCalendar /> Fecha de Nacimiento <span>*</span></label>
-                                    <SelectorFechaNacimiento
-                                        value={nuevaPostulacion.fechaNacimiento}
-                                        theme="dark"
-                                        onChange={(val) => {
-                                            setErrorCrear('');
-                                            setNuevaPostulacion(prev => ({ ...prev, fechaNacimiento: val }));
-                                        }}
-                                    />
-                                </div>
-                                <div className="create-field">
-                                    <label><FiPhone /> Teléfono de Contacto</label>
-                                    <input
-                                        type="text"
-                                        name="telefono"
-                                        value={nuevaPostulacion.telefono}
-                                        onChange={handleCrearChange}
-                                        placeholder="+56912345678"
-                                        maxLength={15}
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="create-field">
-                                <label><FiMail /> Correo Electrónico <span>*</span></label>
-                                <input
-                                    type="email"
-                                    name="correo"
-                                    value={nuevaPostulacion.correo}
-                                    onChange={handleCrearChange}
-                                    placeholder="correo@ejemplo.cl"
-                                    required
-                                />
-                            </div>
-
-                            <div className="create-form-grid-2">
-                                <div className="create-field">
-                                    <label><FiBriefcase /> Familia de Cargo</label>
-                                    <select
-                                        name="familiaCargo"
-                                        value={nuevaPostulacion.familiaCargo}
-                                        onChange={handleCrearChange}
-                                    >
-                                        {Object.keys(opcionesCargos).map(fam => (
-                                            <option key={fam} value={fam}>{fam}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div className="create-field">
-                                    <label><FiBriefcase /> Cargo Específico</label>
-                                    <select
-                                        name="cargoPostulacion"
-                                        value={nuevaPostulacion.cargoPostulacion}
-                                        onChange={handleCrearChange}
-                                    >
-                                        {opcionesCargos[nuevaPostulacion.familiaCargo].map(c => (
-                                            <option key={c} value={c}>{c}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                            </div>
-
-                            <div className="create-field">
-                                <label><FiUploadCloud /> Currículum Vitae (PDF, máx. 5 MB)</label>
-                                <label htmlFor="modal-cv-upload" className="modern-cv-dropzone">
-                                    <input
-                                        id="modal-cv-upload"
-                                        type="file"
-                                        accept=".pdf,application/pdf"
-                                        onChange={handleModalCvChange}
-                                        style={{ display: 'none' }}
-                                    />
-                                    <FiUploadCloud className="dropzone-icon" />
-                                    <div className="dropzone-texts">
-                                        <strong>
-                                            {cvFile
-                                                ? `${cvFile.name} (${(cvFile.size / (1024 * 1024)).toFixed(2)} MB)`
-                                                : 'Haz clic aquí para adjuntar el CV en PDF (máx. 5 MB)'}
-                                        </strong>
-                                        <span>La IA evaluará este PDF cuando el candidato pase a "Pendientes de Revisión"</span>
-                                    </div>
-                                </label>
-                            </div>
-
-                            <div className="create-modal-footer">
-                                <button type="button" onClick={() => setCrearModalOpen(false)} className="btn-cancelar">
-                                    Cancelar
-                                </button>
-                                <button type="submit" disabled={guardandoPostulacion} className="btn-guardar-modern">
-                                    {guardandoPostulacion ? 'Registrando...' : 'Crear Postulación'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
             {/* ================= MODAL DETALLE ESTILO TARJETA TRELLO ================= */}
             {solicitudSeleccionada && (
                 <div className="modal-overlay" onClick={() => setSolicitudSeleccionada(null)}>
@@ -1250,6 +1121,12 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                 <div className="modal-title-row">
                                     <h2>{solicitudSeleccionada.nombreCandidato}</h2>
                                     <span className="modal-id-tag">#SOL-{solicitudSeleccionada.id}</span>
+                                    {estaFinalizadaModal && (
+                                        <span className="trello-eval-pill eval-green">
+                                            <FiLock style={{ marginRight: '4px', verticalAlign: '-1px' }} />
+                                            Finalizada
+                                        </span>
+                                    )}
                                     {infoIaModal?.puntaje !== null && (
                                         <span className="trello-badge ia-score-badge">
                                             IA: {infoIaModal.puntaje}/10
@@ -1339,7 +1216,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                             <h4>Evaluación de CV con IA</h4>
                                         </div>
 
-                                        {puedeGestionarFlujo && etapaModalConIa && !solicitudSeleccionada.recomendacionIa && (
+                                        {puedeGestionarFlujo && !estaFinalizadaModal && etapaModalConIa && !solicitudSeleccionada.recomendacionIa && (
                                             <div style={{ display: 'flex', gap: '6px' }}>
                                                 <button
                                                     className="btn-mini-refresh"
@@ -1357,7 +1234,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                             </div>
                                         )}
 
-                                        {puedeGestionarFlujo && etapaModalConIa && infoIaModal?.estado === 'error' && (
+                                        {puedeGestionarFlujo && !estaFinalizadaModal && etapaModalConIa && infoIaModal?.estado === 'error' && (
                                             <button
                                                 className="btn-mini-refresh"
                                                 onClick={() => reintentarIa(solicitudSeleccionada.id)}
@@ -1383,7 +1260,6 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                         </div>
                                     )}
 
-                                    {/* APARTADO DEDICADO PARA PREGUNTAS SUGERIDAS POR LA IA */}
                                     {etapaModalConIa && contenidoIaModal.preguntas.length > 0 && (
                                         <div className="ia-questions-box">
                                             <div className="ia-questions-header">
@@ -1424,7 +1300,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                         <FiFileText />
                                         <h4>Dictamen de Evaluación Psicolaboral</h4>
                                     </div>
-                                    {solicitudSeleccionada.estado === 'FINALIZADA' || solicitudSeleccionada.resultadoEvaluacion ? (
+                                    {estaFinalizadaModal || solicitudSeleccionada.resultadoEvaluacion ? (
                                         <div className="eval-result-card">
                                             <div className="eval-status-line">
                                                 <span>Estado de Aprobación:</span>
@@ -1436,14 +1312,21 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                         </div>
                                     ) : (
                                         <div className="eval-pending-box">
-                                            <p>La evaluación final aún está pendiente. Mueve la tarjeta a <strong>Finalizadas</strong> o presiona el botón lateral para registrar el dictamen.</p>
+                                            <p>La evaluación final aún está pendiente. Arrastra la tarjeta a <strong>Finalizadas</strong> o presiona el botón lateral para registrar el dictamen.</p>
                                         </div>
                                     )}
                                 </div>
                             </div>
 
                             <aside className="trello-modal-sidebar">
-                                {puedeGestionarFlujo && !solicitudSeleccionada.responsableId && !solicitudSeleccionada.nombreResponsable && (
+                                {estaFinalizadaModal && (
+                                    <div className="locked-stage-notice">
+                                        <FiLock />
+                                        <span>Proceso cerrado. Esta postulación está archivada y no puede cambiar de estado.</span>
+                                    </div>
+                                )}
+
+                                {puedeGestionarFlujo && !estaFinalizadaModal && !tieneResponsable(solicitudSeleccionada) && (
                                     <>
                                         <h5>Asignación</h5>
                                         <button
@@ -1457,9 +1340,9 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                     </>
                                 )}
 
-                                {puedeGestionarFlujo && (
+                                {puedeGestionarFlujo && !estaFinalizadaModal && tieneResponsable(solicitudSeleccionada) && (
                                     <>
-                                        <h5 style={{ marginTop: !solicitudSeleccionada.responsableId ? '18px' : '0' }}>Mover a etapa</h5>
+                                        <h5>Mover a etapa</h5>
                                         {columnas.map(col => (
                                             <button
                                                 key={col.key}
@@ -1474,7 +1357,9 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                     </>
                                 )}
 
-                                <h5 style={{ marginTop: puedeGestionarFlujo ? '20px' : '0' }}>Acciones</h5>
+                                <h5 style={{ marginTop: (puedeGestionarFlujo && !estaFinalizadaModal) ? '18px' : '6px' }}>
+                                    Acciones
+                                </h5>
 
                                 {solicitudSeleccionada.urlCv ? (
                                     <button
@@ -1490,7 +1375,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                     </button>
                                 )}
 
-                                {puedeGestionarFlujo && (
+                                {puedeGestionarFlujo && !estaFinalizadaModal && tieneResponsable(solicitudSeleccionada) && (
                                     <button
                                         className="sidebar-action-btn calendar-action-btn"
                                         onClick={() => abrirModalEntrevista(solicitudSeleccionada, false)}
@@ -1506,7 +1391,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                     <FiPrinter /> Exportar Ficha PDF
                                 </button>
 
-                                {puedeGestionarFlujo && (
+                                {puedeGestionarFlujo && !estaFinalizadaModal && tieneResponsable(solicitudSeleccionada) && (
                                     <button
                                         className="sidebar-action-btn primary-eval-btn"
                                         onClick={() => {
@@ -1681,11 +1566,12 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
             {/* ================= MODAL CONFIRMAR PASO A FINALIZADO ================= */}
             {confirmarModal.isOpen && (
                 <div className="modal-overlay">
-                    <div className="modal-content" style={{ textAlign: 'center', maxWidth: '380px' }}>
-                        <FiAlertCircle style={{ fontSize: '42px', color: '#38bdf8', marginBottom: '12px' }} />
+                    <div className="modal-content" style={{ textAlign: 'center', maxWidth: '400px' }}>
+                        <FiAlertCircle style={{ fontSize: '42px', color: '#10b981', marginBottom: '12px' }} />
                         <h3 style={{ marginBottom: '10px', fontSize: '19px' }}>¿Finalizar proceso del candidato?</h3>
                         <p style={{ color: '#94a3b8', fontSize: '14px', marginBottom: '24px' }}>
-                            Al mover la tarjeta a <strong>Finalizadas</strong>, registrarás el resultado psicolaboral definitivo.
+                            Registrarás el dictamen psicolaboral definitivo y la tarjeta pasará automáticamente a{' '}
+                            <strong>Postulaciones Finalizadas</strong> (no podrá volver a moverse).
                         </p>
                         <div className="modal-buttons" style={{ justifyContent: 'center', gap: '15px' }}>
                             <button onClick={() => setConfirmarModal({ isOpen: false, solicitudId: null })} className="btn-cancelar">

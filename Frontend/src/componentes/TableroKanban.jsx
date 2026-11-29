@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-    FiSearch, FiPlus, FiClock, FiCpu, FiAlignLeft,
-    FiFilter, FiX, FiLayers, FiAlertTriangle, FiInbox, FiCalendar, FiLock
+    FiSearch, FiClock, FiCpu, FiAlignLeft,
+    FiFilter, FiX, FiLayers, FiAlertTriangle, FiInbox,
+    FiCalendar, FiLock, FiUserCheck, FiInfo, FiArchive,
+    FiArrowRight, FiCheckCircle
 } from 'react-icons/fi';
 import { analizarEstadoIa } from '../utils/iaHelper';
 
@@ -13,10 +15,10 @@ const OPCIONES_FECHA = [
 ];
 
 const TableroKanban = ({
-    solicitudes,
-    solicitudesFiltradas,
-    columnas,
-    areasDisponibles,
+    solicitudes = [],
+    solicitudesFiltradas = [],
+    columnas = [],
+    areasDisponibles = [],
     obtenerColorFamilia,
     busqueda,
     setBusqueda,
@@ -24,17 +26,31 @@ const TableroKanban = ({
     setFiltroFamilia,
     filtroFecha,
     setFiltroFecha,
+    mostrarFiltroPsicologo = false,
+    psicologosOpciones = [],
+    filtroPsicologo = 'TODOS',
+    setFiltroPsicologo = () => {},
+    totalFinalizadas = 0,
+    onIrAFinalizadas,
     analizandoIaId,
     obtenerIniciales,
     soloLectura = false,
     onSeleccionarSolicitud,
-    onAbrirCrearEnColumna,
     onDropTarjeta
 }) => {
     const [columnaDragOver, setColumnaDragOver] = useState(null);
+    const [mostrarInfoFinalizadas, setMostrarInfoFinalizadas] = useState(false);
+
+    // Base ajustada al psicólogo seleccionado para que los contadores de área sean precisos
+    const baseSegunPsicologo = useMemo(() => {
+        if (!mostrarFiltroPsicologo || filtroPsicologo === 'TODOS') {
+            return solicitudes;
+        }
+        return solicitudes.filter(s => String(s.responsableId) === String(filtroPsicologo));
+    }, [solicitudes, mostrarFiltroPsicologo, filtroPsicologo]);
 
     const handleDragStart = (e, id, estadoActual) => {
-        if (soloLectura) return;
+        if (soloLectura || estadoActual === 'FINALIZADA') return;
         e.dataTransfer.setData('solicitudId', id.toString());
         e.dataTransfer.setData('estadoActual', estadoActual);
     };
@@ -57,16 +73,23 @@ const TableroKanban = ({
         setColumnaDragOver(null);
         const id = e.dataTransfer.getData('solicitudId');
         const estadoActual = e.dataTransfer.getData('estadoActual');
+        if (!id || estadoActual === 'FINALIZADA') return;
         onDropTarjeta(id, estadoActual, nuevoEstado);
     };
 
     const hayFiltrosActivos =
-        busqueda.trim() !== '' || filtroFamilia !== 'TODAS' || filtroFecha !== 'TODAS';
+        busqueda.trim() !== '' ||
+        filtroFamilia !== 'TODAS' ||
+        filtroFecha !== 'TODAS' ||
+        (mostrarFiltroPsicologo && filtroPsicologo !== 'TODOS');
 
     const limpiarFiltros = () => {
         setBusqueda('');
         setFiltroFamilia('TODAS');
         setFiltroFecha('TODAS');
+        if (mostrarFiltroPsicologo) {
+            setFiltroPsicologo('TODOS');
+        }
     };
 
     return (
@@ -85,12 +108,31 @@ const TableroKanban = ({
                                 )}
                             </div>
                             <span className="board-subtitle-text">
-                                Mostrando <strong>{solicitudesFiltradas.length}</strong> de {solicitudes.length} postulaciones activas
+                                Mostrando <strong>{solicitudesFiltradas.length}</strong> de {baseSegunPsicologo.length} postulaciones activas en tablero
                             </span>
                         </div>
                     </div>
 
                     <div className="kanban-Controls-right">
+                        {mostrarFiltroPsicologo && (
+                            <div className="psi-filter-select-wrap">
+                                <FiUserCheck className="psi-select-icon" />
+                                <select
+                                    className="psi-filter-select"
+                                    value={filtroPsicologo}
+                                    onChange={(e) => setFiltroPsicologo(e.target.value)}
+                                    aria-label="Filtrar tablero por psicólogo"
+                                >
+                                    <option value="TODOS">Todos los tableros asignados</option>
+                                    {psicologosOpciones.map(psi => (
+                                        <option key={psi.id} value={psi.id}>
+                                            {psi.etiqueta || psi.nombre}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
                         <div className="kanban-search-box">
                             <FiSearch className="search-icon" />
                             <input
@@ -136,21 +178,23 @@ const TableroKanban = ({
                     <span className="filter-label-tag"><FiFilter /> Filtrar por área:</span>
 
                     <button
+                        type="button"
                         className={`area-filter-pill ${filtroFamilia === 'TODAS' ? 'active-all' : ''}`}
                         onClick={() => setFiltroFamilia('TODAS')}
                     >
                         Todas las áreas
-                        <span className="pill-counter">{solicitudes.length}</span>
+                        <span className="pill-counter">{baseSegunPsicologo.length}</span>
                     </button>
 
                     {areasDisponibles.map(familia => {
-                        const count = solicitudes.filter(s => s.familiaCargo === familia).length;
+                        const count = baseSegunPsicologo.filter(s => s.familiaCargo === familia).length;
                         const famColor = obtenerColorFamilia(familia);
                         const isSelected = filtroFamilia === familia;
 
                         return (
                             <button
                                 key={familia}
+                                type="button"
                                 className={`area-filter-pill ${isSelected ? 'active' : ''} ${count === 0 && !isSelected ? 'pill-empty' : ''}`}
                                 style={
                                     isSelected
@@ -173,13 +217,16 @@ const TableroKanban = ({
 
             <main className="trello-lists-canvas">
                 {columnas.map(col => {
-                    const tarjetas = solicitudesFiltradas.filter(sol => sol.estado === col.key);
+                    const esColumnaFinalizadas = col.key === 'FINALIZADA';
+                    const tarjetas = esColumnaFinalizadas
+                        ? []
+                        : solicitudesFiltradas.filter(sol => sol.estado === col.key);
                     const isOver = !soloLectura && columnaDragOver === col.key;
 
                     return (
                         <div
                             key={col.key}
-                            className={`trello-list ${isOver ? 'drag-over-list' : ''}`}
+                            className={`trello-list ${esColumnaFinalizadas ? 'trello-list-finalized-tray' : ''} ${isOver ? 'drag-over-list' : ''}`}
                             onDragOver={(e) => handleDragOver(e, col.key)}
                             onDragLeave={handleDragLeave}
                             onDrop={(e) => handleDrop(e, col.key)}
@@ -188,140 +235,209 @@ const TableroKanban = ({
                                 <div className="list-title-wrap">
                                     <span className="list-color-bar" style={{ backgroundColor: col.color }}></span>
                                     <h3>{col.titulo}</h3>
-                                </div>
-                                <span className="trello-list-count">{tarjetas.length}</span>
-                            </div>
 
-                            <div className="trello-cards-stack">
-                                {tarjetas.map(sol => {
-                                    const famColor = obtenerColorFamilia(sol.familiaCargo);
-                                    const etapaConIa =
-                                        sol.estado === 'PENDIENTE' ||
-                                        sol.estado === 'EN_PROCESO' ||
-                                        sol.estado === 'FINALIZADA';
-                                    const infoIa = analizarEstadoIa(sol.recomendacionIa);
-                                    const estaAnalizandoIa =
-                                        analizandoIaId?.toString() === sol.id.toString() ||
-                                        ((sol.estado === 'PENDIENTE' || sol.estado === 'EN_PROCESO') &&
-                                            infoIa.estado === 'pendiente');
-
-                                    return (
-                                        <div
-                                            key={sol.id}
-                                            className="trello-card"
-                                            draggable={!soloLectura}
-                                            onDragStart={(e) => handleDragStart(e, sol.id, sol.estado)}
-                                            onClick={() => onSeleccionarSolicitud(sol)}
+                                    {esColumnaFinalizadas && (
+                                        <button
+                                            type="button"
+                                            className={`info-bubble-btn ${mostrarInfoFinalizadas ? 'is-open' : ''}`}
+                                            onClick={() => setMostrarInfoFinalizadas(prev => !prev)}
+                                            aria-label="Información sobre Finalizadas"
+                                            title="¿Cómo funciona esta columna?"
                                         >
-                                            <div className="trello-card-labels">
-                                                <span
-                                                    className="trello-label-pill"
-                                                    style={{ backgroundColor: famColor.bg, color: famColor.text }}
-                                                >
-                                                    {sol.familiaCargo || 'General'}
-                                                </span>
-                                                {sol.resultadoEvaluacion && (
-                                                    <span
-                                                        className={`trello-eval-pill ${
-                                                            sol.resultadoEvaluacion === 'No Apto' ? 'eval-red' : 'eval-green'
-                                                        }`}
-                                                    >
-                                                        {sol.resultadoEvaluacion}
-                                                    </span>
-                                                )}
-                                            </div>
-
-                                            <h4 className="trello-card-title">{sol.nombreCandidato}</h4>
-                                            <p className="trello-card-subtitle">{sol.cargo}</p>
-
-                                            {sol.fechaEntrevista && (
-                                                <div className="kanban-interview-chip" title="Entrevista agendada">
-                                                    <FiCalendar />
-                                                    <span>
-                                                        Entrevista:{' '}
-                                                        {new Date(sol.fechaEntrevista).toLocaleDateString('es-CL', {
-                                                            day: '2-digit',
-                                                            month: 'short'
-                                                        })}{' '}
-                                                        ·{' '}
-                                                        {new Date(sol.fechaEntrevista).toLocaleTimeString('es-CL', {
-                                                            hour: '2-digit',
-                                                            minute: '2-digit'
-                                                        })}
-                                                    </span>
-                                                </div>
-                                            )}
-
-                                            {estaAnalizandoIa && (
-                                                <div className="ia-analyzing-banner">
-                                                    <FiCpu className="spin-icon" /> Analizando CV con IA...
-                                                </div>
-                                            )}
-
-                                            <div className="trello-card-footer">
-                                                <div className="trello-card-badges">
-                                                    <span className="trello-badge" title="Identificador de solicitud">
-                                                        #SOL-{sol.id}
-                                                    </span>
-                                                    <span className="trello-badge" title="Fecha de postulación">
-                                                        <FiClock />
-                                                        {sol.fechaSolicitud
-                                                            ? new Date(sol.fechaSolicitud).toLocaleDateString('es-CL', {
-                                                                  day: '2-digit',
-                                                                  month: 'short'
-                                                              })
-                                                            : 'Hoy'}
-                                                    </span>
-
-                                                    {etapaConIa && infoIa.estado === 'ok' && (
-                                                        <span className="trello-badge ia-badge" title="CV evaluado por IA">
-                                                            <FiCpu /> {infoIa.puntaje !== null ? `IA: ${infoIa.puntaje}/10` : 'IA'}
-                                                        </span>
-                                                    )}
-
-                                                    {etapaConIa && infoIa.estado === 'error' && (
-                                                        <span className="trello-badge ia-error-badge" title="Error al analizar el CV">
-                                                            <FiAlertTriangle /> Error IA
-                                                        </span>
-                                                    )}
-
-                                                    {(sol.observaciones || sol.observacionEvaluacion) && (
-                                                        <span className="trello-badge" title="Contiene observaciones">
-                                                            <FiAlignLeft />
-                                                        </span>
-                                                    )}
-                                                </div>
-
-                                                <div
-                                                    className="trello-card-avatar"
-                                                    title={`Candidato: ${sol.nombreCandidato}`}
-                                                >
-                                                    {obtenerIniciales(sol.nombreCandidato)}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-
-                                {tarjetas.length === 0 && (
-                                    <div className="trello-empty-slot">
-                                        <FiInbox className="empty-slot-icon" />
-                                        <span>
-                                            {soloLectura
-                                                ? 'Sin candidatos en esta etapa.'
-                                                : 'Sin candidatos en esta etapa. Arrastra una tarjeta aquí.'}
-                                        </span>
-                                    </div>
-                                )}
+                                            <FiInfo />
+                                        </button>
+                                    )}
+                                </div>
+                                <span className="trello-list-count">
+                                    {esColumnaFinalizadas ? totalFinalizadas : tarjetas.length}
+                                </span>
                             </div>
 
-                            {!soloLectura && (
-                                <button
-                                    className="trello-add-card-btn"
-                                    onClick={() => onAbrirCrearEnColumna(col.key)}
-                                >
-                                    <FiPlus /> Añadir candidato
-                                </button>
+                            {esColumnaFinalizadas && mostrarInfoFinalizadas && (
+                                <div className="finalized-info-popover" role="status">
+                                    <div className="finalized-info-popover-top">
+                                        <strong>Bandeja de Cierre de Procesos</strong>
+                                        <button
+                                            type="button"
+                                            className="finalized-info-close"
+                                            onClick={() => setMostrarInfoFinalizadas(false)}
+                                            aria-label="Cerrar aviso"
+                                        >
+                                            <FiX />
+                                        </button>
+                                    </div>
+                                    <p>
+                                        Al arrastrar una tarjeta aquí registrarás su dictamen psicolaboral y la postulación se archivará automáticamente en la sección{' '}
+                                        <strong>Postulaciones Finalizadas</strong>. Una vez finalizada, no podrá volver a moverse.
+                                    </p>
+                                </div>
+                            )}
+
+                            {esColumnaFinalizadas ? (
+                                <div className={`finalized-dropzone-tray ${isOver ? 'is-drag-over' : ''}`}>
+                                    <div className="finalized-tray-icon">
+                                        {isOver ? <FiCheckCircle /> : <FiArchive />}
+                                    </div>
+                                    <h4>
+                                        {soloLectura
+                                            ? 'Archivo de Postulaciones Finalizadas'
+                                            : isOver
+                                                ? 'Suelta aquí para finalizar'
+                                                : 'Zona de Cierre'}
+                                    </h4>
+                                    <p>
+                                        {soloLectura
+                                            ? 'Las postulaciones que completan su evaluación se almacenan automáticamente en la sección Postulaciones Finalizadas.'
+                                            : 'Arrastra una tarjeta aquí para emitir su dictamen y enviarla automáticamente al archivo de Postulaciones Finalizadas.'}
+                                    </p>
+
+                                    <div className="finalized-tray-counter">
+                                        <span>Archivadas actualmente:</span>
+                                        <strong>{totalFinalizadas}</strong>
+                                    </div>
+
+                                    {typeof onIrAFinalizadas === 'function' && (
+                                        <button
+                                            type="button"
+                                            className="btn-go-finalizadas"
+                                            onClick={onIrAFinalizadas}
+                                        >
+                                            <span>Ver Postulaciones Finalizadas</span>
+                                            <FiArrowRight />
+                                        </button>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="trello-cards-stack">
+                                    {tarjetas.map(sol => {
+                                        const famColor = obtenerColorFamilia(sol.familiaCargo);
+                                        const etapaConIa =
+                                            sol.estado === 'PENDIENTE' ||
+                                            sol.estado === 'EN_PROCESO' ||
+                                            sol.estado === 'FINALIZADA';
+                                        const infoIa = analizarEstadoIa(sol.recomendacionIa);
+                                        const estaAnalizandoIa =
+                                            analizandoIaId?.toString() === sol.id.toString() ||
+                                            ((sol.estado === 'PENDIENTE' || sol.estado === 'EN_PROCESO') &&
+                                                infoIa.estado === 'pendiente');
+                                        const bloqueada = soloLectura || sol.estado === 'FINALIZADA';
+
+                                        return (
+                                            <div
+                                                key={sol.id}
+                                                className={`trello-card ${bloqueada ? 'card-readonly' : ''}`}
+                                                draggable={!bloqueada}
+                                                onDragStart={(e) => handleDragStart(e, sol.id, sol.estado)}
+                                                onClick={() => onSeleccionarSolicitud(sol)}
+                                            >
+                                                <div className="trello-card-labels">
+                                                    <span
+                                                        className="trello-label-pill"
+                                                        style={{ backgroundColor: famColor.bg, color: famColor.text }}
+                                                    >
+                                                        {sol.familiaCargo || 'General'}
+                                                    </span>
+                                                    {sol.resultadoEvaluacion && (
+                                                        <span
+                                                            className={`trello-eval-pill ${
+                                                                sol.resultadoEvaluacion === 'No Apto' ? 'eval-red' : 'eval-green'
+                                                            }`}
+                                                        >
+                                                            {sol.resultadoEvaluacion}
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                <h4 className="trello-card-title">{sol.nombreCandidato}</h4>
+                                                <p className="trello-card-subtitle">{sol.cargo}</p>
+
+                                                {mostrarFiltroPsicologo && sol.nombreResponsable && (
+                                                    <div className="kanban-psi-owner-chip" title="Psicólogo responsable">
+                                                        <FiUserCheck />
+                                                        <span>{sol.nombreResponsable}</span>
+                                                    </div>
+                                                )}
+
+                                                {sol.fechaEntrevista && (
+                                                    <div className="kanban-interview-chip" title="Entrevista agendada">
+                                                        <FiCalendar />
+                                                        <span>
+                                                            Entrevista:{' '}
+                                                            {new Date(sol.fechaEntrevista).toLocaleDateString('es-CL', {
+                                                                day: '2-digit',
+                                                                month: 'short'
+                                                            })}{' '}
+                                                            ·{' '}
+                                                            {new Date(sol.fechaEntrevista).toLocaleTimeString('es-CL', {
+                                                                hour: '2-digit',
+                                                                minute: '2-digit'
+                                                            })}
+                                                        </span>
+                                                    </div>
+                                                )}
+
+                                                {estaAnalizandoIa && (
+                                                    <div className="ia-analyzing-banner">
+                                                        <FiCpu className="spin-icon" /> Analizando CV con IA...
+                                                    </div>
+                                                )}
+
+                                                <div className="trello-card-footer">
+                                                    <div className="trello-card-badges">
+                                                        <span className="trello-badge" title="Identificador de solicitud">
+                                                            #SOL-{sol.id}
+                                                        </span>
+                                                        <span className="trello-badge" title="Fecha de postulación">
+                                                            <FiClock />
+                                                            {sol.fechaSolicitud
+                                                                ? new Date(sol.fechaSolicitud).toLocaleDateString('es-CL', {
+                                                                      day: '2-digit',
+                                                                      month: 'short'
+                                                                  })
+                                                                : 'Hoy'}
+                                                        </span>
+
+                                                        {etapaConIa && infoIa.estado === 'ok' && (
+                                                            <span className="trello-badge ia-badge" title="CV evaluado por IA">
+                                                                <FiCpu /> {infoIa.puntaje !== null ? `IA: ${infoIa.puntaje}/10` : 'IA'}
+                                                            </span>
+                                                        )}
+
+                                                        {etapaConIa && infoIa.estado === 'error' && (
+                                                            <span className="trello-badge ia-error-badge" title="Error al analizar el CV">
+                                                                <FiAlertTriangle /> Error IA
+                                                            </span>
+                                                        )}
+
+                                                        {(sol.observaciones || sol.observacionEvaluacion) && (
+                                                            <span className="trello-badge" title="Contiene observaciones">
+                                                                <FiAlignLeft />
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                    <div
+                                                        className="trello-card-avatar"
+                                                        title={`Candidato: ${sol.nombreCandidato}`}
+                                                    >
+                                                        {obtenerIniciales(sol.nombreCandidato)}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+
+                                    {tarjetas.length === 0 && (
+                                        <div className="trello-empty-slot">
+                                            <FiInbox className="empty-slot-icon" />
+                                            <span>
+                                                {soloLectura
+                                                    ? 'Sin candidatos en esta etapa.'
+                                                    : 'Sin candidatos en esta etapa. Arrastra una tarjeta aquí o acepta casos desde la Bandeja.'}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
                             )}
                         </div>
                     );

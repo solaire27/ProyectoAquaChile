@@ -55,6 +55,10 @@ public class SolicitudService {
     public SolicitudEvaluacion agendarEntrevista(Long id, EntrevistaRequestDTO dto) {
         SolicitudEvaluacion solicitud = obtenerPorId(id);
 
+        if (solicitud.getEstado() == EstadoSolicitud.FINALIZADA) {
+            throw new ConflictException("No se puede agendar entrevista para una postulación ya finalizada.");
+        }
+
         boolean esReprogramacion = solicitud.getFechaEntrevista() != null;
 
         solicitud.setFechaEntrevista(dto.getFechaHora());
@@ -126,7 +130,7 @@ public class SolicitudService {
         solicitud.setCandidato(candidato);
         solicitud.setCargo(cargoLimpio);
         solicitud.setFamiliaCargo(dto.getFamiliaCargo());
-        solicitud.setObservaciones("Postulación ingresada automáticamente desde el portal público");
+        solicitud.setObservaciones("Postulación ingresada automáticamente desde el portal");
         solicitud.setEstado(EstadoSolicitud.NUEVA_POSTULACION);
 
         SolicitudEvaluacion guardada = solicitudRepository.save(solicitud);
@@ -180,6 +184,11 @@ public class SolicitudService {
 
     public SolicitudEvaluacion actualizarEstado(Long id, SolicitudEstadoUpdateDTO dto) {
         SolicitudEvaluacion solicitud = obtenerPorId(id);
+
+        if (solicitud.getEstado() == EstadoSolicitud.FINALIZADA) {
+            throw new ConflictException("Esta postulación ya está finalizada y no puede cambiar de estado.");
+        }
+
         solicitud.setEstado(dto.getEstado());
 
         if (dto.getResponsableId() != null) {
@@ -302,6 +311,10 @@ public class SolicitudService {
     @Transactional
     public SolicitudEvaluacion desasignarSolicitud(Long id, String correoUsuario, boolean esAdmin) {
         SolicitudEvaluacion solicitud = obtenerPorId(id);
+
+        if (solicitud.getEstado() == EstadoSolicitud.FINALIZADA) {
+            throw new ConflictException("No se puede devolver a la bandeja una postulación ya finalizada.");
+        }
 
         if (!esAdmin) {
             if (solicitud.getResponsable() == null

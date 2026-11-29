@@ -1,6 +1,7 @@
 package com.duoc.aquachile.service;
 
 import com.duoc.aquachile.dto.EvaluacionRequestDTO;
+import com.duoc.aquachile.exception.ConflictException;
 import com.duoc.aquachile.model.EstadoSolicitud;
 import com.duoc.aquachile.model.Evaluacion;
 import com.duoc.aquachile.model.SolicitudEvaluacion;
@@ -31,6 +32,10 @@ public class EvaluacionService {
     @Transactional
     public Evaluacion registrarEvaluacion(EvaluacionRequestDTO dto) {
         SolicitudEvaluacion solicitud = solicitudService.obtenerPorId(dto.getSolicitudId());
+
+        if (solicitud.getEstado() == EstadoSolicitud.FINALIZADA) {
+            throw new ConflictException("Esta postulación ya fue evaluada y finalizada anteriormente.");
+        }
 
         Evaluacion evaluacion = new Evaluacion();
         evaluacion.setSolicitud(solicitud);
