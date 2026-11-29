@@ -26,3 +26,7 @@ Frontend/dist/
 Frontend/build/
 npm-debug.log*
 *.pdf
+
+.vscode/
+
+**/.idea/
