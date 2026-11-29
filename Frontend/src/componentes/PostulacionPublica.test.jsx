@@ -1,38 +1,126 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PostulacionPublica from './PostulacionPublica';
+import api from '../services/api';
+
+vi.mock('../services/api', () => ({
+    default: {
+        get: vi.fn(),
+        post: vi.fn()
+    }
+}));
+
+const seleccionarFechaNacimiento = async (user) => {
+    const selects = screen.getAllByRole('combobox');
+    // SelectorFechaNacimiento renderiza 3 selects (año/mes/día) antes de familiaCargo y cargoPostulacion
+    for (const sel of selects.slice(0, 3)) {
+        const opciones = Array.from(sel.options).map(o => o.value).filter(Boolean);
+        if (opciones.length > 0) {
+            await user.selectOptions(sel, opciones[Math.min(5, opciones.length - 1)]);
+        }
+    }
+};
 
 describe('PostulacionPublica', () => {
-    it('cambia las opciones de cargo automáticamente al cambiar la familia', async () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        window.scrollTo = vi.fn();
+        api.get.mockResolvedValue({
+            data: [
+                { familiaCargo: 'Operativo', tituloCargo: 'Operario de Planta' },
+                { familiaCargo: 'TI', tituloCargo: 'Desarrollador Java' }
+            ]
+        });
+    });
+
+    it('valida campos obligatorios y rechaza archivos que no sean PDF o superen 5 MB', async () => {
         const user = userEvent.setup();
-        
+
+        render(
+            <MemoryRouter initialEntries={['/postular?familia=TI&cargo=Desarrollador%20Java']}>
+                <PostulacionPublica />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => expect(api.get).toHaveBeenCalledWith('/ofertas/public'));
+
+        await user.click(screen.getByRole('button', { name: /Enviar Postulación/i }));
+        expect(await screen.findByText('El RUT es obligatorio.')).toBeInTheDocument();
+        expect(screen.getByText('El nombre es obligatorio.')).toBeInTheDocument();
+
+        const inputFile = document.getElementById('cv-upload');
+        const txtFile = new File(['hola'], 'cv.txt', { type: 'text/plain' });
+        fireEvent.change(inputFile, { target: { files: [txtFile] } });
+        expect(await screen.findByText(/Solo se permiten archivos en formato PDF/i)).toBeInTheDocument();
+
+        const bigPdf = new File([new Uint8Array(6 * 1024 * 1024)], 'grande.pdf', { type: 'application/pdf' });
+        fireEvent.change(inputFile, { target: { files: [bigPdf] } });
+        expect(await screen.findByText(/supera el tamaño máximo permitido de 5 MB/i)).toBeInTheDocument();
+    });
+
+    it('envía una postulación válida con PDF y muestra el modal de éxito', async () => {
+        const user = userEvent.setup();
+        api.post.mockResolvedValue({ data: { id: 99 } });
+
         render(
             <MemoryRouter>
                 <PostulacionPublica />
             </MemoryRouter>
         );
 
-        // Identificamos los menús desplegables
-        const familiaSelect = screen.getByRole('combobox', { name: /Familia de Cargo/i });
-        const cargoSelect = screen.getByRole('combobox', { name: /Cargo al que postulas/i });
-        
-        // 1. Verificamos el estado por defecto
-        expect(familiaSelect).toHaveValue('Operativo');
-        expect(cargoSelect).toHaveValue('Operario de Planta');
+        await waitFor(() => expect(api.get).toHaveBeenCalledWith('/ofertas/public'));
 
-        // 2. Simulamos que el usuario selecciona "Administrativo"
-        await user.selectOptions(familiaSelect, 'Administrativo');
+        await user.type(screen.getByLabelText(/RUT/i), '18765432-1');
+        await user.type(screen.getByLabelText(/Nombre Completo/i), 'María González');
+        await seleccionarFechaNacimiento(user);
+        await user.type(screen.getByLabelText(/Teléfono/i), '+56912345678');
+        await user.type(screen.getByLabelText(/Correo Electrónico/i), 'maria@correo.cl');
 
-        // 3. Verificamos que el select de Familia cambió
-        expect(familiaSelect).toHaveValue('Administrativo');
-        
-        // 4. Verificamos que el select de Cargo se actualizó al primer valor de la nueva familia
-        expect(cargoSelect).toHaveValue('Asistente Administrativo');
-        
-        // 5. Verificamos que las opciones secundarias también se actualizaron
-        expect(screen.getByRole('option', { name: 'Analista Contable' })).toBeInTheDocument();
-        expect(screen.queryByRole('option', { name: 'Operario de Planta' })).not.toBeInTheDocument();
+        const pdfValido = new File(['%PDF-1.4'], 'cv_maria.pdf', { type: 'application/pdf' });
+        fireEvent.change(document.getElementById('cv-upload'), { target: { files: [pdfValido] } });
+
+        await user.click(screen.getByRole('button', { name: /Enviar Postulación/i }));
+
+        await waitFor(() => {
+            expect(api.post).toHaveBeenCalledWith(
+                '/postulaciones/public',
+                expect.any(FormData),
+                expect.objectContaining({ headers: { 'Content-Type': 'multipart/form-data' } })
+            );
+        });
+
+        expect(await screen.findByRole('dialog')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Entendido' }));
+    });
+
+    it('muestra notificación flotante si el servidor rechaza la postulación', async () => {
+        const user = userEvent.setup();
+        api.post.mockRejectedValue({
+            response: { data: { message: 'El RUT ya se encuentra postulando a este cargo.' } }
+        });
+
+        render(
+            <MemoryRouter>
+                <PostulacionPublica />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => expect(api.get).toHaveBeenCalled());
+
+        await user.type(screen.getByLabelText(/RUT/i), '18765432-1');
+        await user.type(screen.getByLabelText(/Nombre Completo/i), 'María González');
+        await seleccionarFechaNacimiento(user);
+        await user.type(screen.getByLabelText(/Teléfono/i), '+56912345678');
+        await user.type(screen.getByLabelText(/Correo Electrónico/i), 'maria@correo.cl');
+
+        const pdfValido = new File(['%PDF-1.4'], 'cv_maria.pdf', { type: 'application/pdf' });
+        fireEvent.change(document.getElementById('cv-upload'), { target: { files: [pdfValido] } });
+
+        await user.click(screen.getByRole('button', { name: /Enviar Postulación/i }));
+
+        const alerta = await screen.findByRole('alert');
+        expect(alerta).toHaveTextContent(/El RUT ya se encuentra postulando/i);
     });
 });
