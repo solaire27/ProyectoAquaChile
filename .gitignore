@@ -10,3 +10,23 @@
 /dataSources.local.xml
 .idea/
 *.iml
+Backend/target/
+# =========================
+# Seguridad y Credenciales
+# =========================
+.env.docker
+*.env
+*.env.*
+!.env.example
+# =========================
+# Frontend (React/Vite)
+# =========================
+Frontend/node_modules/
+Frontend/dist/
+Frontend/build/
+npm-debug.log*
+*.pdf
+
+.vscode/
+
+**/.idea/

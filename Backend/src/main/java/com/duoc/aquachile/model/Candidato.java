@@ -3,9 +3,14 @@ package com.duoc.aquachile.model;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
-@Data
+import java.time.LocalDate;
+
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
@@ -19,7 +24,7 @@ public class Candidato {
     @Column(nullable = false, length = 100)
     private String nombre;
 
-    @Column(nullable = false, unique = true, length = 100)
+    @Column(nullable = false, length = 100)
     private String correo;
 
     @Column(length = 15)
@@ -33,4 +38,10 @@ public class Candidato {
 
     @Column(name = "url_cv", length = 255)
     private String urlCv;
+
+    @Column(nullable = false, unique = true, length = 12)
+    private String rut;
+
+    @Column(name = "fecha_nacimiento", nullable = false)
+    private LocalDate fechaNacimiento;
 }
