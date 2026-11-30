@@ -617,7 +617,6 @@ describe('DashboardPsicologo', () => {
                 fechaSolicitud: new Date().toISOString()
             }
         });
-
         render(
             <MemoryRouter initialEntries={['/dashboard/kanban']}>
                 <Routes>
@@ -625,7 +624,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN'}}
+                                usuario={{ id: 1, nombre: 'Admin Test', rol: 'ADMIN' }}
                                 alCerrarSesion={alCerrarSesion}
                             />
                         }
@@ -634,12 +633,16 @@ describe('DashboardPsicologo', () => {
             </MemoryRouter>
         );
 
-        // 1. Abrir modal Crear Nueva Postulación desde el header (.btn-trello-create)
-        const btnCrearHeader = await screen.findByRole('button', {name: /Nueva Postulación/i});
+        // 1. Abrir vista Crear Nueva Postulación desde el header (.btn-trello-create)
+        const btnCrearHeader = await waitFor(() => {
+            const btn = document.querySelector('.btn-trello-create');
+            if (!btn) throw new Error('Botón no encontrado aún');
+            return btn;
+        });
         await user.click(btnCrearHeader);
 
-        // Intentar enviar vacío para cubrir validación errorCrear
-        const btnSubmitCrear = await screen.findByRole('button', {name: /Crear Postulación/i});
+        // Intentar enviar vacío para cubrir validación de campos obligatorios
+        const btnSubmitCrear = await screen.findByRole('button', { name: /Registrar Postulación/i });
         await user.click(btnSubmitCrear);
 
         // Llenar todos los campos del formulario
@@ -649,8 +652,8 @@ describe('DashboardPsicologo', () => {
         await user.type(formCrear.querySelector('input[name="telefono"]'), '+56912345678');
         await user.type(formCrear.querySelector('input[name="correo"]'), 'sofia@ejemplo.cl');
 
-        // Seleccionar fecha de nacimiento (3 selects dentro del modal)
-        const selectsFecha = formCrear.querySelectorAll('.modern-create-modal select');
+        // Seleccionar fecha de nacimiento (3 selects de SelectorFechaNacimiento)
+        const selectsFecha = formCrear.querySelectorAll('#np-fecha select, .create-field select');
         if (selectsFecha.length >= 3) {
             await user.selectOptions(selectsFecha[0], '15');
             await user.selectOptions(selectsFecha[1], '05');
@@ -658,8 +661,8 @@ describe('DashboardPsicologo', () => {
         }
 
         // Adjuntar CV PDF
-        const inputFile = formCrear.querySelector('#modal-cv-upload');
-        const pdfFile = new File(['%PDF-1.4'], 'cv_sofia.pdf', {type: 'application/pdf'});
+        const inputFile = formCrear.querySelector('#np-cv-upload');
+        const pdfFile = new File(['%PDF-1.4'], 'cv_sofia.pdf', { type: 'application/pdf' });
         await user.upload(inputFile, pdfFile);
 
         await user.click(btnSubmitCrear);
