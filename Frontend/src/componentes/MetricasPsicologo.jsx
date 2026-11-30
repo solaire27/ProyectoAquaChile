@@ -14,6 +14,58 @@ const obtenerEstadoCarga = (cargaActiva) => {
     return { label: 'Sobrecargado', clase: 'load-high' };
 };
 
+const describirActividadPsicologo = (sol) => {
+    const responsable = sol?.nombreResponsable;
+
+    if (!responsable) {
+        return {
+            responsable: 'Sin asignar',
+            accion: 'Ingresó en Bandeja sin Asignar',
+            sinAsignar: true
+        };
+    }
+
+    if (sol.estado === 'NUEVA_POSTULACION') {
+        return {
+            responsable,
+            accion: 'Aceptó la postulación en su tablero',
+            sinAsignar: false
+        };
+    }
+
+    if (sol.estado === 'PENDIENTE') {
+        return {
+            responsable,
+            accion: 'Movió a Pendientes de Revisión',
+            sinAsignar: false
+        };
+    }
+
+    if (sol.estado === 'EN_PROCESO') {
+        return {
+            responsable,
+            accion: sol.fechaEntrevista
+                ? 'Agendó entrevista y pasó a Evaluación'
+                : 'Inició Evaluación Psicológica',
+            sinAsignar: false
+        };
+    }
+
+    if (sol.estado === 'FINALIZADA') {
+        return {
+            responsable,
+            accion: `Finalizó evaluación (${sol.resultadoEvaluacion || 'Dictamen emitido'})`,
+            sinAsignar: false
+        };
+    }
+
+    return {
+        responsable,
+        accion: 'Gestionó la postulación',
+        sinAsignar: false
+    };
+};
+
 const AnilloProgreso = ({ porcentaje }) => {
     const pct = Math.min(100, Math.max(0, Number(porcentaje) || 0));
     const radio = 36;
@@ -61,6 +113,7 @@ const MetricasPsicologo = ({
     obtenerColorFamilia,
     obtenerIniciales,
     onIrAlTablero,
+    onIrABandeja,
     onSeleccionarSolicitud
 }) => {
     const [subVista, setSubVista] = useState('general'); // 'general' | 'equipo'
@@ -148,7 +201,7 @@ const MetricasPsicologo = ({
 
     return (
         <main className="overview-container">
-            {/* CABECERA PRINCIPAL + SELECTOR DE SUBVISTAS PARA ADMIN */}
+            {/* CABECERA PRINCIPAL + SELECTOR DE SUBVISTAS PARA ADMIN / ANALISTA */}
             <div className="overview-welcome-pro">
                 <div className="welcome-top-row">
                     <div>
@@ -332,7 +385,7 @@ const MetricasPsicologo = ({
                         <div className="recent-header recent-header-flex">
                             <div>
                                 <h3>Actividad Reciente ({candidatosRecientes.length})</h3>
-                                <p>Últimas postulaciones ordenadas por fecha más reciente. Haz clic en una fila para abrir la ficha.</p>
+                                <p>Últimas postulaciones, psicólogo responsable y acción realizada. Haz clic en una fila para abrir la ficha.</p>
                             </div>
                             <div className="date-segmented-group">
                                 {[
@@ -362,6 +415,7 @@ const MetricasPsicologo = ({
                                     <tr>
                                         <th>Candidato</th>
                                         <th>Cargo / Familia</th>
+                                        <th>Psicólogo / Acción</th>
                                         <th>Etapa Actual</th>
                                         <th>Análisis IA (Gemini)</th>
                                         <th>Fecha</th>
@@ -371,7 +425,7 @@ const MetricasPsicologo = ({
                                 <tbody>
                                     {candidatosVisibles.length === 0 ? (
                                         <tr>
-                                            <td colSpan="6" style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
+                                            <td colSpan="7" style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
                                                 No hay postulaciones registradas en el rango de fecha seleccionado.
                                             </td>
                                         </tr>
@@ -384,6 +438,7 @@ const MetricasPsicologo = ({
                                                 sol.estado === 'EN_PROCESO' ||
                                                 sol.estado === 'FINALIZADA';
                                             const infoIa = analizarEstadoIa(sol.recomendacionIa);
+                                            const actividad = describirActividadPsicologo(sol);
 
                                             return (
                                                 <tr key={sol.id} onClick={() => onSeleccionarSolicitud(sol)}>
@@ -404,6 +459,14 @@ const MetricasPsicologo = ({
                                                             {sol.familiaCargo || 'General'}
                                                         </span>
                                                         <div className="table-cargo-text">{sol.cargo}</div>
+                                                    </td>
+                                                    <td>
+                                                        <div className="activity-psi-cell">
+                                                            <span className={`activity-psi-name ${actividad.sinAsignar ? 'is-unassigned' : ''}`}>
+                                                                <FiUserCheck /> {actividad.responsable}
+                                                            </span>
+                                                            <span className="activity-psi-action">{actividad.accion}</span>
+                                                        </div>
                                                     </td>
                                                     <td>
                                                         <span className="stage-badge" style={{ borderColor: colInfo.color, color: colInfo.color }}>
@@ -476,11 +539,10 @@ const MetricasPsicologo = ({
             )}
 
             {/* =========================================================
-                SUBVISTA B: RENDIMIENTO DEL EQUIPO (EXCLUSIVA ADMIN)
+                SUBVISTA B: RENDIMIENTO DEL EQUIPO (ADMIN / ANALISTA)
                ========================================================= */}
             {subVista === 'equipo' && esAdmin && (
                 <>
-                    {/* ALERTA ACCIONABLE DE POSTULACIONES SIN ASIGNAR */}
                     {sinAsignar > 0 && (
                         <div className="unassigned-alert-banner">
                             <div className="unassigned-alert-left">
@@ -490,17 +552,22 @@ const MetricasPsicologo = ({
                                         Tienes {sinAsignar} {sinAsignar === 1 ? 'postulación sin psicólogo asignado' : 'postulaciones sin psicólogo asignado'}
                                     </h4>
                                     <p>
-                                        Cuando un psicólogo mueve una tarjeta en el tablero, queda registrado automáticamente como responsable de ese proceso.
+                                        Las postulaciones nuevas esperan en la Bandeja sin Asignar hasta que un psicólogo las acepte en su Tablero Kanban.
                                     </p>
                                 </div>
                             </div>
-                            <button className="btn-assign-now" onClick={onIrAlTablero}>
-                                Revisar en Tablero <FiArrowRight />
-                            </button>
+                            {typeof onIrABandeja === 'function' ? (
+                                <button className="btn-assign-now" onClick={onIrABandeja}>
+                                    Ir a Bandeja sin Asignar <FiArrowRight />
+                                </button>
+                            ) : (
+                                <button className="btn-assign-now" onClick={onIrAlTablero}>
+                                    Revisar en Tablero <FiArrowRight />
+                                </button>
+                            )}
                         </div>
                     )}
 
-                    {/* 4 KPIs GRANDES DEL EQUIPO */}
                     <section className="kpi-grid">
                         <div className="kpi-card">
                             <div className="kpi-icon-box blue"><FiUsers /></div>
@@ -545,7 +612,6 @@ const MetricasPsicologo = ({
                         </div>
                     </section>
 
-                    {/* BARRA DE BÚSQUEDA Y ORDENAMIENTO DEL EQUIPO */}
                     <section className="team-controls-bar">
                         <div className="team-controls-title">
                             <h3><FiTrendingUp /> Desempeño Individual ({psicologosFiltrados.length})</h3>
@@ -574,7 +640,6 @@ const MetricasPsicologo = ({
                         </div>
                     </section>
 
-                    {/* GRID DE TARJETAS EJECUTIVAS POR PSICÓLOGO */}
                     {psicologosFiltrados.length === 0 ? (
                         <div className="recent-candidates-card" style={{ textAlign: 'center', padding: '40px 24px' }}>
                             <p className="module-empty-msg" style={{ margin: 0 }}>
@@ -600,7 +665,6 @@ const MetricasPsicologo = ({
 
                                 return (
                                     <article key={psi.psicologoId} className="psi-scorecard">
-                                        {/* Cabecera del Psicólogo */}
                                         <div className="psi-card-header">
                                             <div className="psi-identity">
                                                 <div className="psi-avatar-xl">{obtenerIniciales(psi.nombre)}</div>
@@ -615,7 +679,6 @@ const MetricasPsicologo = ({
                                             </span>
                                         </div>
 
-                                        {/* Cuerpo Visual: Anillo de Cierre + 4 Métricas Clave */}
                                         <div className="psi-card-metrics-body">
                                             <AnilloProgreso porcentaje={psi.tasaFinalizacion} />
 
@@ -639,7 +702,6 @@ const MetricasPsicologo = ({
                                             </div>
                                         </div>
 
-                                        {/* Barra Apilada de Dictámenes con Leyenda Clara */}
                                         <div className="psi-verdicts-section">
                                             <div className="psi-verdicts-top">
                                                 <span>Distribución de Dictámenes</span>
@@ -671,7 +733,6 @@ const MetricasPsicologo = ({
                                             </div>
                                         </div>
 
-                                        {/* Pie de Tarjeta: Aprobación y Velocidad */}
                                         <div className="psi-card-footer">
                                             <div className="psi-footer-metric">
                                                 <span>Tasa de Aprobación</span>
@@ -694,7 +755,6 @@ const MetricasPsicologo = ({
                         </section>
                     )}
 
-                    {/* GRÁFICO COMPARATIVO DE CARGA DEL EQUIPO */}
                     {listaPsicologos.length > 0 && (
                         <section className="recent-candidates-card">
                             <div className="recent-header">

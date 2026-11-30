@@ -3417,3 +3417,422 @@
 .kpi-card.kpi-card-warn {
   border-color: rgba(251, 113, 133, 0.36);
 }
+
+/* =========================================================
+   NUEVAS VISTAS Y CONTROLES: FINALIZADAS, NUEVA POSTULACIÓN,
+   FILTRO POR PSICÓLOGO Y ACTIVIDAD RECIENTE
+   ========================================================= */
+
+/* Badge verde en sidebar para Finalizadas */
+.sidebar-pill.pill-success {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+/* Selector de Psicólogo en Kanban y Finalizadas */
+.psi-filter-select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.psi-select-icon {
+  position: absolute;
+  left: 12px;
+  color: #38bdf8;
+  font-size: 15px;
+  pointer-events: none;
+}
+
+.psi-filter-select {
+  background: #0f172a;
+  border: 1px solid #334155;
+  color: #f1f5f9;
+  padding: 9px 14px 9px 36px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  min-width: 220px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.psi-filter-select:focus {
+  outline: none;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
+}
+
+/* Tarjeta en modo solo lectura (Analista) */
+.trello-card.card-readonly {
+  cursor: pointer;
+}
+
+.trello-card.card-readonly:active {
+  cursor: pointer;
+}
+
+/* Chip de psicólogo responsable dentro de tarjetas Kanban (Admin / Analista) */
+.kanban-psi-owner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(192, 132, 252, 0.32);
+  color: #d8b4fe;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* Burbuja (i) y aviso informativo en columna Finalizadas */
+.info-bubble-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.18s ease;
+}
+
+.info-bubble-btn:hover,
+.info-bubble-btn.is-open {
+  background: #10b981;
+  border-color: #10b981;
+  color: #062118;
+  transform: scale(1.06);
+}
+
+.finalized-info-popover {
+  margin: 0 2px 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(6, 78, 59, 0.36);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #d1fae5;
+  font-size: 12.2px;
+  line-height: 1.5;
+}
+
+.finalized-info-popover-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.finalized-info-popover-top strong {
+  color: #6ee7b7;
+  font-size: 12.5px;
+}
+
+.finalized-info-close {
+  border: none;
+  background: transparent;
+  color: #a7f3d0;
+  cursor: pointer;
+  display: flex;
+  padding: 2px;
+  font-size: 15px;
+}
+
+.finalized-info-close:hover {
+  color: #ffffff;
+}
+
+.finalized-info-popover p {
+  margin: 0;
+}
+
+/* Columna Finalizadas como bandeja de cierre (Dropzone Tray) */
+.trello-list-finalized-tray {
+  border-color: rgba(16, 185, 129, 0.22);
+}
+
+.finalized-dropzone-tray {
+  flex: 1;
+  min-height: 310px;
+  border: 2px dashed rgba(52, 211, 153, 0.32);
+  border-radius: 12px;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 185, 129, 0.06) 0%,
+    rgba(6, 78, 59, 0.14) 100%
+  );
+  padding: 26px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  transition: all 0.2s ease;
+}
+
+.finalized-dropzone-tray.is-drag-over {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.18);
+  box-shadow: inset 0 0 24px rgba(16, 185, 129, 0.2);
+}
+
+.finalized-tray-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #34d399;
+  font-size: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.finalized-dropzone-tray h4 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #ecfdf5;
+}
+
+.finalized-dropzone-tray p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #94a3b8;
+}
+
+.finalized-tray-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.finalized-tray-counter strong {
+  color: #34d399;
+  font-size: 13.5px;
+}
+
+.btn-go-finalizadas {
+  margin-top: 6px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-go-finalizadas:hover {
+  background: #10b981;
+  border-color: #10b981;
+  color: #062118;
+  transform: translateY(-1px);
+}
+
+/* Vista Postulaciones Finalizadas */
+.finalized-icon-badge {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.finalizadas-count-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.finalizadas-empty-state {
+  text-align: center;
+  padding: 46px 24px;
+}
+
+.finalizadas-empty-state h3 {
+  margin: 0 0 8px 0;
+  font-size: 18px;
+  color: #ffffff;
+}
+
+.finalizadas-empty-state p {
+  margin: 0;
+  font-size: 13.5px;
+  color: #94a3b8;
+}
+
+.trello-eval-pill.eval-amber {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+/* Celda Psicólogo / Acción en Actividad Reciente */
+.activity-psi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.activity-psi-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.activity-psi-name svg {
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.activity-psi-name.is-unassigned {
+  color: #fbbf24;
+}
+
+.activity-psi-name.is-unassigned svg {
+  color: #fbbf24;
+}
+
+.activity-psi-action {
+  font-size: 11.8px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+/* Aviso de bloqueo en Modal de Detalle cuando está Finalizada */
+.locked-stage-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #a7f3d0;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-bottom: 8px;
+}
+
+.locked-stage-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #34d399;
+  font-size: 14px;
+}
+
+/* Pantalla dedicada Nueva Postulación */
+.nueva-postulacion-card {
+  max-width: 920px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 28px 32px;
+}
+
+.new-post-success-banner {
+  max-width: 920px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.nueva-post-info-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 24px;
+}
+
+.nueva-post-info-strip svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #38bdf8;
+  font-size: 16px;
+}
+
+.nueva-post-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #e0f2fe;
+  padding-bottom: 8px;
+  margin-top: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.nueva-post-section-heading svg {
+  color: #38bdf8;
+}
+
+.field-input-error {
+  border-color: #ef4444 !important;
+  background: rgba(239, 68, 68, 0.08) !important;
+}
+
+.field-inline-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fca5a5;
+  margin-top: 2px;
+}
+
+.modern-cv-dropzone.dropzone-error {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.08);
+}
+
+@media (max-width: 768px) {
+  .psi-filter-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nueva-postulacion-card {
+    padding: 20px 18px;
+  }
+}

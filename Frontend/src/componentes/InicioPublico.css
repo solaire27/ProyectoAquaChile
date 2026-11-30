@@ -1,29 +1,36 @@
-html {
-  scroll-behavior: smooth;
-}
-
-.landing-container {
-  width: 100vw;
+.landing-page {
+  width: 100%;
   min-height: 100vh;
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
   display: flex;
   flex-direction: column;
   font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  position: relative;
-  scroll-behavior: smooth;
+  background-color: #fbf8f4;
+  overflow-x: clip;
 }
 
-.landing-container::before {
+/* =========================================================
+   ZONA 1: HERO OCEÁNICO (PALETA AZUL + MICRO-ACENTOS NARANJO)
+   ========================================================= */
+.hero-ocean-zone {
+  position: relative;
+  width: 100%;
+  min-height: 95vh;
+  background-size: cover;
+  background-position: center 42%;
+  background-attachment: fixed;
+  display: flex;
+  flex-direction: column;
+}
+
+.hero-ocean-zone::before {
   content: '';
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(10, 25, 47, 0.25) 0%,
-    rgba(10, 25, 47, 0.05) 45%,
-    rgba(10, 25, 47, 0.45) 100%
+    rgba(6, 18, 36, 0.22) 0%,
+    rgba(6, 18, 36, 0.12) 50%,
+    rgba(6, 18, 36, 0.36) 100%
   );
   z-index: 0;
   pointer-events: none;
@@ -39,39 +46,35 @@ html {
   z-index: 10;
 }
 
-.logo-section {
+.landing-page .logo-section {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   text-decoration: none;
   transition: opacity 0.2s ease;
 }
 
-.logo-section:hover {
+.landing-page .logo-section:hover {
   opacity: 0.9;
 }
 
-.logo-icon {
-  background: #10365c;
+.landing-page .logo-text {
+  font-family: 'Cinzel', Georgia, 'Times New Roman', serif;
+  font-size: 22px;
+  font-weight: 500;
   color: #ffffff;
-  width: 45px;
-  height: 45px;
-  min-width: 45px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-shadow: 0 2px 10px rgba(6, 18, 36, 0.7);
 }
 
-.logo-text {
-  font-size: 26px;
-  font-weight: 700;
-  color: #ffffff;
-  letter-spacing: -0.5px;
-  text-shadow: 0 2px 10px rgba(10, 25, 47, 0.55);
+.landing-page .logo-text .cap-big {
+  font-size: 1.25em;
+  font-weight: 500;
+}
+
+.landing-page .navbar-diamonds {
+  filter: drop-shadow(0 2px 8px rgba(6, 18, 36, 0.55));
 }
 
 .nav-menu {
@@ -101,8 +104,8 @@ html {
 }
 
 .nav-item:hover {
-  background: #f1f5f9;
-  color: #0284c7;
+  background: #fff7ed;
+  color: #ea580c;
 }
 
 .nav-icon {
@@ -136,14 +139,13 @@ html {
   font-size: 1.1rem;
 }
 
-/* HERO SECTION CENTRADO Y PROPORCIONAL */
+/* HERO CENTRAL */
 .hero-section {
   flex: 1;
-  min-height: calc(100vh - 110px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px 20px 60px;
+  padding: 10px 20px 125px;
   position: relative;
   z-index: 2;
 }
@@ -152,25 +154,60 @@ html {
   display: flex;
   flex-direction: column;
   align-items: center;
-  max-width: 680px;
+  max-width: 780px;
   width: 100%;
-  gap: 16px;
+  gap: 14px;
 }
 
-.hero-title {
-  font-size: 4.8rem;
-  font-weight: 800;
+.hero-eyebrow-clean {
+  color: rgba(241, 245, 249, 0.92);
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 2.6px;
+  text-align: center;
+  text-shadow: 0 2px 10px rgba(6, 18, 36, 0.7);
+  animation: fadeInUp 0.5s ease-out;
+}
+
+.hero-brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  margin-bottom: 6px;
+  animation: fadeInUp 0.55s ease-out 0.05s both;
+}
+
+.hero-title-serif {
+  font-family: 'Cinzel', Georgia, 'Times New Roman', serif;
+  font-size: 3.55rem;
+  font-weight: 500;
   color: #ffffff;
-  margin: 0 0 6px 0;
-  letter-spacing: -2px;
+  margin: 0;
+  letter-spacing: 0.06em;
   line-height: 1;
   text-align: center;
-  text-shadow: 0 6px 28px rgba(10, 25, 47, 0.6), 0 2px 6px rgba(0, 0, 0, 0.35);
-  animation: fadeInUp 0.55s ease-out;
+  text-shadow: 0 6px 26px rgba(6, 18, 36, 0.65), 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
-/* TARJETA COMPACTA Y ALINEADA CON LA BARRA INFERIOR */
+.hero-title-serif .cap-big {
+  font-size: 1.28em;
+  font-weight: 500;
+}
+
+.hero-brand-diamonds {
+  height: 76px;
+  width: auto;
+  color: #ffffff;
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 5px 18px rgba(6, 18, 36, 0.6));
+}
+
 .hero-glass-card {
+  position: relative;
+  overflow: hidden;
   background: rgba(10, 25, 47, 0.74);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -182,6 +219,16 @@ html {
   text-align: center;
   box-shadow: 0 20px 45px rgba(0, 0, 0, 0.28);
   animation: fadeInUp 0.55s ease-out 0.1s both;
+}
+
+.hero-glass-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 8%, #ea580c 30%, #f26522 50%, #fb923c 70%, transparent 92%);
 }
 
 .hero-subtitle {
@@ -200,6 +247,8 @@ html {
 }
 
 .btn-trabaja-nosotros {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -213,6 +262,28 @@ html {
   text-decoration: none;
   box-shadow: 0 10px 25px rgba(2, 132, 199, 0.4);
   transition: all 0.25s ease;
+}
+
+.btn-trabaja-nosotros::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -130%;
+  width: 65%;
+  height: 100%;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.3) 50%,
+    transparent 100%
+  );
+  transform: skewX(-20deg);
+  transition: left 0.55s ease;
+  pointer-events: none;
+}
+
+.btn-trabaja-nosotros:hover::before {
+  left: 165%;
 }
 
 .btn-trabaja-nosotros:hover {
@@ -233,7 +304,6 @@ html {
   transition: transform 0.25s ease;
 }
 
-/* BARRA INFERIOR: REVISA TU ESTADO */
 .status-check-bar {
   display: flex;
   align-items: center;
@@ -278,48 +348,282 @@ html {
 .btn-revisa-estado:hover {
   background: #ffffff;
   color: #0f172a;
-  border-color: #ffffff;
+  border-color: #fb923c;
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 6px 16px rgba(242, 101, 34, 0.22);
 }
 
 .btn-icon-search {
   font-size: 1rem;
+  color: #fb923c;
+  transition: color 0.25s ease;
 }
 
-/* SECCIÓN CONTACTO */
-.info-section {
-  padding: 40px 20px 80px;
-  display: flex;
-  justify-content: center;
+.btn-revisa-estado:hover .btn-icon-search {
+  color: #ea580c;
+}
+
+/* OLA DE TRANSICIÓN DEL HERO AL FONDO CREMA */
+.hero-wave-divider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 92px;
+  z-index: 3;
+  pointer-events: none;
+  line-height: 0;
+}
+
+.hero-wave-divider svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* =========================================================
+   ZONA 2: PRODUCTOS — CARRUSEL DE SALMONES (CREMA + NARANJO)
+   ========================================================= */
+.productos-salmon-section {
+  background: #fbf8f4;
+  padding: 68px 24px 48px;
   position: relative;
   z-index: 2;
 }
 
-.contact-glass {
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 24px;
-  padding: 50px 45px;
-  max-width: 960px;
-  width: 100%;
-  text-align: center;
-  box-shadow: 0 25px 50px rgba(0, 0, 0, 0.3);
+.productos-salmon-inner {
+  max-width: 1140px;
+  margin: 0 auto;
 }
 
-.section-title {
-  color: #38bdf8;
-  font-size: 2.1rem;
+.productos-section-header {
+  margin-bottom: 20px;
+  padding-left: 60px;
+}
+
+.productos-eyebrow {
+  display: inline-block;
+  font-size: 0.95rem;
   font-weight: 700;
-  margin: 0 0 12px 0;
+  color: #f26522;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
 }
 
-.section-desc {
-  color: #cbd5e1;
-  font-size: 1.05rem;
-  margin: 0 0 40px 0;
+.productos-layout-row {
+  display: grid;
+  grid-template-columns: 1.55fr 0.85fr;
+  gap: 44px;
+  align-items: center;
+}
+
+.salmon-carousel-stage {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.carousel-arrow-btn {
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid #e7dfd5;
+  color: #0b2545;
+  font-size: 1.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(11, 37, 69, 0.06);
+  transition: all 0.2s ease;
+}
+
+.carousel-arrow-btn:hover {
+  background: #f26522;
+  border-color: #f26522;
+  color: #ffffff;
+  transform: scale(1.06);
+  box-shadow: 0 10px 22px rgba(242, 101, 34, 0.3);
+}
+
+.salmon-showcase-card {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 300px;
+  padding: 38px 32px 26px;
+  border-radius: 24px;
+  background: linear-gradient(160deg, #ffffff 0%, #f6efe6 100%);
+  border: 1px solid #eadfd2;
+  box-shadow: 0 18px 42px rgba(11, 37, 69, 0.07);
+  overflow: hidden;
+  animation: salmonFadeIn 0.38s ease-out;
+}
+
+.artwork-halo {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 340px;
+  height: 160px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(242, 101, 34, 0.11) 0%, rgba(14, 165, 233, 0.07) 55%, transparent 75%);
+  pointer-events: none;
+}
+
+.editorial-salmon-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 470px;
+  max-height: 195px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 12px 20px rgba(30, 58, 95, 0.14));
+  transition: transform 0.35s ease;
+}
+
+.salmon-showcase-card:hover .editorial-salmon-img {
+  transform: translateX(5px) scale(1.02);
+}
+
+.salmon-card-footer {
+  position: relative;
+  z-index: 1;
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.salmon-name-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0b2545;
+  letter-spacing: -0.3px;
+  text-align: center;
+}
+
+.carousel-dots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.carousel-dot {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border-radius: 999px;
+  border: none;
+  background: #d6cbc0;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.carousel-dot.is-active {
+  width: 26px;
+  background: #f26522;
+}
+
+/* COLUMNA DERECHA: DESCRIPCIÓN + BOTÓN CONOCE MÁS */
+.salmon-cta-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+  animation: salmonFadeIn 0.38s ease-out;
+}
+
+.salmon-species-desc {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.68;
+  color: #475569;
+}
+
+.btn-conoce-mas-orange {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 26px;
+  border-radius: 10px;
+  background: transparent;
+  border: 2px solid #f26522;
+  color: #ea580c;
+  text-decoration: none;
+  font-size: 0.96rem;
+  font-weight: 700;
+  transition: all 0.22s ease;
+}
+
+.btn-conoce-mas-orange:hover {
+  background: linear-gradient(135deg, #ea580c 0%, #f26522 100%);
+  border-color: #f26522;
+  color: #ffffff;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(242, 101, 34, 0.32);
+}
+
+/* =========================================================
+   ZONA 3: CONTÁCTANOS (CREMA + ÍCONOS AZUL SALMÓN + ACENTO NARANJO)
+   ========================================================= */
+.info-section-cream {
+  background: #fbf8f4;
+  padding: 40px 24px 92px;
+  position: relative;
+  z-index: 2;
+}
+
+.contact-wrapper-cream {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding-top: 52px;
+  border-top: 1px solid #e7dfd5;
+  text-align: center;
+}
+
+.contact-header-block {
+  max-width: 600px;
+  margin: 0 auto 40px;
+}
+
+.contact-eyebrow {
+  display: inline-block;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #ffedd5;
+  border: 1px solid #fdba74;
+  color: #c2410c;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1.3px;
+  margin-bottom: 12px;
+}
+
+.section-title-cream {
+  color: #0b2545;
+  font-size: 2.2rem;
+  font-weight: 800;
+  margin: 0 0 10px 0;
+  letter-spacing: -0.5px;
+}
+
+.section-desc-cream {
+  color: #475569;
+  font-size: 1.02rem;
+  line-height: 1.6;
+  margin: 0;
 }
 
 .contact-grid {
@@ -328,65 +632,73 @@ html {
   gap: 24px;
 }
 
-.contact-item {
-  background: rgba(30, 41, 59, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 16px;
-  padding: 30px 20px;
+.contact-item-cream {
+  background: #ffffff;
+  border: 1px solid #e7dfd5;
+  border-radius: 18px;
+  padding: 32px 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  transition: transform 0.25s ease, border-color 0.25s ease;
+  box-shadow: 0 10px 26px rgba(11, 37, 69, 0.05);
+  transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
-.contact-item:hover {
+.contact-item-cream:hover {
   transform: translateY(-4px);
-  border-color: rgba(56, 189, 248, 0.4);
+  border-color: #fdba74;
+  box-shadow: 0 16px 34px rgba(242, 101, 34, 0.13);
 }
 
 .contact-icon-wrapper {
   width: 56px;
   height: 56px;
-  border-radius: 50%;
-  background: #0ea5e9;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #3b6d91 0%, #5a8eb3 100%);
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.5rem;
+  font-size: 1.45rem;
   margin-bottom: 18px;
-  box-shadow: 0 8px 20px rgba(14, 165, 233, 0.35);
+  box-shadow: 0 8px 20px rgba(59, 109, 145, 0.28);
 }
 
 .contact-text h3 {
-  color: #ffffff;
+  color: #0b2545;
   font-size: 1.15rem;
-  font-weight: 600;
-  margin: 0 0 8px 0;
+  font-weight: 700;
+  margin: 0 0 6px 0;
 }
 
 .contact-text p {
-  color: #cbd5e1;
-  font-size: 0.95rem;
+  color: #1e293b;
+  font-size: 0.98rem;
+  font-weight: 600;
   margin: 0;
 }
 
 .contact-text .sub-text {
-  color: #94a3b8;
+  display: block;
+  color: #64748b;
   font-size: 0.85rem;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
-/* FOOTER */
+/* FOOTER MARINO PROFUNDO CON ACENTO NARANJO */
 .footer-landing {
   text-align: center;
-  padding: 24px 20px;
-  color: #94a3b8;
-  background: rgba(10, 25, 47, 0.9);
+  padding: 26px 20px;
+  color: #cbd5e1;
+  background: #08192e;
   font-size: 0.9rem;
   position: relative;
   z-index: 2;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 3px solid #f26522;
+}
+
+.footer-landing p {
+  margin: 0;
 }
 
 @keyframes fadeInUp {
@@ -400,7 +712,37 @@ html {
   }
 }
 
+@keyframes salmonFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* RESPONSIVE */
+@media (max-width: 960px) {
+  .productos-section-header {
+    padding-left: 0;
+    text-align: center;
+  }
+
+  .productos-layout-row {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  .salmon-cta-column {
+    align-items: center;
+    text-align: center;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+}
+
 @media (max-width: 768px) {
   .navbar-landing {
     padding: 18px 20px;
@@ -408,8 +750,21 @@ html {
     gap: 15px;
   }
 
-  .hero-title {
-    font-size: 3.4rem;
+  .hero-eyebrow-clean {
+    font-size: 0.72rem;
+    letter-spacing: 1.8px;
+  }
+
+  .hero-brand-lockup {
+    gap: 12px;
+  }
+
+  .hero-title-serif {
+    font-size: 2.25rem;
+  }
+
+  .hero-brand-diamonds {
+    height: 48px;
   }
 
   .hero-glass-card {
@@ -435,11 +790,59 @@ html {
     width: 100%;
   }
 
+  .salmon-carousel-stage {
+    gap: 10px;
+  }
+
+  .carousel-arrow-btn {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    font-size: 1rem;
+  }
+
+  .salmon-showcase-card {
+    padding: 28px 18px 22px;
+    min-height: 240px;
+  }
+
   .contact-grid {
     grid-template-columns: 1fr;
   }
+}
 
-  .contact-glass {
-    padding: 35px 22px;
-  }
+/* =========================================================
+   TIPOGRAFÍA REFINADA (PLUS JAKARTA SANS + INTER)
+   ========================================================= */
+.landing-page {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.landing-page h2,
+.landing-page h3,
+.landing-page .btn-trabaja-nosotros,
+.landing-page .btn-conoce-mas-orange,
+.landing-page .btn-revisa-estado {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+}
+
+.landing-page .productos-eyebrow,
+.landing-page .contact-eyebrow {
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.landing-page .salmon-name-title {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.landing-page .section-title-cream {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.landing-page .contact-text h3 {
+  font-weight: 600;
 }

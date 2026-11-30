@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     FiSearch, FiEdit2, FiX, FiUser, FiAlertCircle, FiCheckCircle,
-    FiFileText, FiFilter, FiCalendar, FiUsers, FiClock
+    FiFileText, FiFilter, FiCalendar, FiUsers, FiClock, FiActivity
 } from 'react-icons/fi';
 import api from '../services/api';
 import { SelectorFechaNacimiento } from './SelectorFecha';
@@ -13,6 +13,13 @@ const OPCIONES_FECHA = [
     { key: 'HOY', label: 'Hoy' },
     { key: 'SEMANA', label: 'Últimos 7 días' },
     { key: 'MES', label: 'Este mes' }
+];
+
+const ESTADOS_POSTULACION = [
+    { key: 'NUEVA_POSTULACION', label: 'Nueva Postulación', color: '#38bdf8' },
+    { key: 'PENDIENTE', label: 'Pendiente de Revisión', color: '#f59e0b' },
+    { key: 'EN_PROCESO', label: 'En Evaluación', color: '#a855f7' },
+    { key: 'FINALIZADA', label: 'Finalizada', color: '#10b981' }
 ];
 
 const COLORES_FALLBACK = {
@@ -48,6 +55,7 @@ const DirectorioCandidatos = ({
     const [busqueda, setBusqueda] = useState('');
     const [filtroFamilia, setFiltroFamilia] = useState('TODAS');
     const [filtroFecha, setFiltroFecha] = useState('TODAS');
+    const [filtroEstado, setFiltroEstado] = useState('TODOS');
 
     const [editando, setEditando] = useState(null);
     const [guardando, setGuardando] = useState(false);
@@ -77,23 +85,35 @@ const DirectorioCandidatos = ({
         cargarCandidatos();
     }, []);
 
-    // Cruza cada candidato con la fecha de su postulación más reciente
-    const ultimaFechaPorCandidato = useMemo(() => {
+    // Cruza cada candidato con su postulación más reciente (para obtener fecha, estado y dictamen)
+    const ultimaSolicitudPorCandidato = useMemo(() => {
         const mapa = {};
         if (!Array.isArray(solicitudes)) return mapa;
 
         solicitudes.forEach(sol => {
-            if (!sol?.candidatoId || !sol?.fechaSolicitud) return;
+            if (!sol?.candidatoId) return;
             const actual = mapa[sol.candidatoId];
-            if (!actual || new Date(sol.fechaSolicitud) > new Date(actual)) {
-                mapa[sol.candidatoId] = sol.fechaSolicitud;
+            if (!actual) {
+                mapa[sol.candidatoId] = sol;
+                return;
+            }
+            const fechaNueva = sol.fechaSolicitud ? new Date(sol.fechaSolicitud).getTime() : 0;
+            const fechaActual = actual.fechaSolicitud ? new Date(actual.fechaSolicitud).getTime() : 0;
+            if (fechaNueva >= fechaActual) {
+                mapa[sol.candidatoId] = sol;
             }
         });
         return mapa;
     }, [solicitudes]);
 
     const obtenerFechaPostulacion = (cand) =>
-        ultimaFechaPorCandidato[cand.id] || cand.fechaRegistro || cand.fechaCreacion || null;
+        ultimaSolicitudPorCandidato[cand.id]?.fechaSolicitud ||
+        cand.fechaRegistro ||
+        cand.fechaCreacion ||
+        null;
+
+    const obtenerEstadoCandidato = (cand) =>
+        ultimaSolicitudPorCandidato[cand.id]?.estado || null;
 
     const areas = useMemo(() => {
         return Array.from(
@@ -169,7 +189,11 @@ const DirectorioCandidatos = ({
                     obtenerFechaPostulacion(c),
                     filtroFecha
                 );
-                return coincideTexto && coincideFamilia && coincideFecha;
+                const estadoActual = obtenerEstadoCandidato(c);
+                const coincideEstado =
+                    filtroEstado === 'TODOS' || estadoActual === filtroEstado;
+
+                return coincideTexto && coincideFamilia && coincideFecha && coincideEstado;
             })
             .sort((a, b) => {
                 const fa = obtenerFechaPostulacion(a);
@@ -179,15 +203,19 @@ const DirectorioCandidatos = ({
                 if (fa) return -1;
                 return (b.id || 0) - (a.id || 0);
             });
-    }, [candidatos, busqueda, filtroFamilia, filtroFecha, ultimaFechaPorCandidato]);
+    }, [candidatos, busqueda, filtroFamilia, filtroFecha, filtroEstado, ultimaSolicitudPorCandidato]);
 
     const hayFiltrosActivos =
-        busqueda.trim() !== '' || filtroFamilia !== 'TODAS' || filtroFecha !== 'TODAS';
+        busqueda.trim() !== '' ||
+        filtroFamilia !== 'TODAS' ||
+        filtroFecha !== 'TODAS' ||
+        filtroEstado !== 'TODOS';
 
     const limpiarFiltros = () => {
         setBusqueda('');
         setFiltroFamilia('TODAS');
         setFiltroFecha('TODAS');
+        setFiltroEstado('TODOS');
     };
 
     return (
@@ -195,7 +223,7 @@ const DirectorioCandidatos = ({
             <div className="overview-welcome">
                 <div>
                     <h1>Directorio de Candidatos</h1>
-                    <p>Base histórica de postulantes registrados con acceso rápido a sus datos de contacto y edición.</p>
+                    <p>Base histórica de postulantes registrados con acceso rápido a sus datos de contacto, estado actual y edición.</p>
                 </div>
             </div>
 
@@ -206,7 +234,7 @@ const DirectorioCandidatos = ({
                 </div>
             )}
 
-            {/* BARRA DE FILTROS (BUSCADOR + FECHA + ÁREA) */}
+            {/* BARRA DE FILTROS (BUSCADOR + FECHA + ESTADO + ÁREA) */}
             <section className="kanban-filter-toolbar">
                 <div className="toolbar-top-row">
                     <div className="board-title-group">
@@ -258,6 +286,46 @@ const DirectorioCandidatos = ({
                             </button>
                         ))}
                     </div>
+                </div>
+
+                {/* FILTRO POR ESTADO DE POSTULACIÓN */}
+                <div className="filter-pills-row date-filter-row">
+                    <span className="filter-label-tag"><FiActivity /> Estado de postulación:</span>
+
+                    <button
+                        type="button"
+                        className={`area-filter-pill ${filtroEstado === 'TODOS' ? 'active-all' : ''}`}
+                        onClick={() => setFiltroEstado('TODOS')}
+                    >
+                        Todos los estados
+                        <span className="pill-counter">{candidatos.length}</span>
+                    </button>
+
+                    {ESTADOS_POSTULACION.map(est => {
+                        const count = candidatos.filter(c => obtenerEstadoCandidato(c) === est.key).length;
+                        const isSelected = filtroEstado === est.key;
+
+                        return (
+                            <button
+                                key={est.key}
+                                type="button"
+                                className={`area-filter-pill ${isSelected ? 'active' : ''} ${count === 0 && !isSelected ? 'pill-empty' : ''}`}
+                                style={
+                                    isSelected
+                                        ? { backgroundColor: est.color, color: '#0f172a', borderColor: est.color, fontWeight: 700 }
+                                        : {}
+                                }
+                                onClick={() => setFiltroEstado(isSelected ? 'TODOS' : est.key)}
+                            >
+                                <span
+                                    className="pill-color-dot"
+                                    style={{ backgroundColor: isSelected ? '#0f172a' : est.color }}
+                                ></span>
+                                {est.label}
+                                <span className="pill-counter">{count}</span>
+                            </button>
+                        );
+                    })}
                 </div>
 
                 {/* FILTRO POR ÁREA */}
@@ -316,6 +384,7 @@ const DirectorioCandidatos = ({
                                     <th>Contacto</th>
                                     <th>Fecha Nac.</th>
                                     <th>Cargo / Área</th>
+                                    <th>Estado Actual</th>
                                     <th>Últ. Postulación</th>
                                     <th>CV</th>
                                     <th>Acción</th>
@@ -325,6 +394,10 @@ const DirectorioCandidatos = ({
                                 {filtrados.map(cand => {
                                     const famColor = colorFamilia(cand.familiaCargo);
                                     const fechaPost = obtenerFechaPostulacion(cand);
+                                    const solReciente = ultimaSolicitudPorCandidato[cand.id];
+                                    const estadoInfo = ESTADOS_POSTULACION.find(
+                                        e => e.key === solReciente?.estado
+                                    );
 
                                     return (
                                         <tr key={cand.id}>
@@ -350,6 +423,26 @@ const DirectorioCandidatos = ({
                                                     {cand.familiaCargo || 'General'}
                                                 </span>
                                                 <div className="table-cargo-text">{cand.cargoPostulacion}</div>
+                                            </td>
+                                            <td>
+                                                {estadoInfo ? (
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                                                        <span
+                                                            className="stage-badge"
+                                                            style={{ borderColor: estadoInfo.color, color: estadoInfo.color }}
+                                                        >
+                                                            <span className="dot" style={{ backgroundColor: estadoInfo.color }}></span>
+                                                            {estadoInfo.label}
+                                                        </span>
+                                                        {solReciente?.resultadoEvaluacion && (
+                                                            <span className="candidate-sub">
+                                                                Dictamen: {solReciente.resultadoEvaluacion}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <span className="no-ia-text">Sin postulación</span>
+                                                )}
                                             </td>
                                             <td className="date-cell">
                                                 {fechaPost ? (

@@ -5,6 +5,7 @@ import {
     FiCheckCircle, FiX, FiSearch
 } from 'react-icons/fi';
 import api from '../services/api';
+import sunsetHeaderImg from '../assets/sunsetheader.jpg';
 import './PostulacionPublica.css';
 import { SelectorFechaNacimiento } from './SelectorFecha';
 import LogoAquaChile from './LogoAquaChile';
@@ -238,13 +239,25 @@ const PostulacionPublica = () => {
 
     return (
         <div className="postulacion-page">
+            {/* FONDO DE ATARDECER DESENFOCADO */}
+            <div
+                className="postulacion-bg-blur"
+                style={{ backgroundImage: `url(${sunsetHeaderImg})` }}
+                aria-hidden="true"
+            />
+            <div className="postulacion-bg-overlay" aria-hidden="true" />
+
             <header className="postulacion-header">
-                <Link to="/" className="logo-brand">
-                    <LogoAquaChile conCaja cajaSize={34} size={19} />
-                    <span>AquaChile</span>
+                <Link to="/" className="logo-section" aria-label="AquaChile Inicio">
+                    <LogoAquaChile size={28} className="navbar-diamonds" />
+                    <span className="logo-text">
+                        <span className="cap-big">A</span>QUA<span className="cap-big">C</span>HILE
+                    </span>
                 </Link>
+
                 <Link to="/cargos" className="link-volver">
-                    <FiArrowLeft /> Volver a Oportunidades
+                    <FiArrowLeft />
+                    <span>Volver a Oportunidades</span>
                 </Link>
             </header>
 
@@ -267,6 +280,7 @@ const PostulacionPublica = () => {
             <main className="postulacion-container">
                 <div className="form-card-modern">
                     <div className="form-header-modern">
+                        <span className="form-eyebrow">Proceso de Selección</span>
                         <h2>Portal de Postulación</h2>
                         <p>Completa el siguiente formulario para ingresar a nuestro proceso de selección.</p>
                     </div>
@@ -440,6 +454,10 @@ const PostulacionPublica = () => {
                     </form>
                 </div>
             </main>
+
+            <footer className="footer-landing">
+                <p>© AquaChile S.A. — Todos los derechos reservados</p>
+            </footer>
 
             {/* POP-UP MODAL DE CONFIRMACIÓN EXITOSA */}
             {modalExitoOpen && (

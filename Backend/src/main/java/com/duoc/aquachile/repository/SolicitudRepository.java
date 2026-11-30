@@ -14,6 +14,8 @@ public interface SolicitudRepository extends JpaRepository<SolicitudEvaluacion, 
 
     boolean existsByCandidatoIdAndCargoIgnoreCase(Long candidatoId, String cargo);
 
+    boolean existsByCandidatoId(Long candidatoId);
+
     Optional<SolicitudEvaluacion> findFirstByCandidatoNombreIgnoreCaseAndCandidatoCorreoIgnoreCaseOrderByFechaSolicitudDesc(
             String nombre, String correo);
 

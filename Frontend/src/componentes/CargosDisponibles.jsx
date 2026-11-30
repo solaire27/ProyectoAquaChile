@@ -6,8 +6,9 @@ import {
   FiDollarSign, FiX, FiEye
 } from 'react-icons/fi';
 import api from '../services/api';
-import './CargosDisponibles.css';
+import sunsetHeaderImg from '../assets/sunsetheader.jpg';
 import LogoAquaChile from './LogoAquaChile';
+import './CargosDisponibles.css';
 
 const CargosDisponibles = () => {
   const [ofertas, setOfertas] = useState([]);
@@ -65,37 +66,48 @@ const CargosDisponibles = () => {
 
   return (
     <div className="cargos-page-container">
-      <header className="navbar-landing dark-nav">
-        <Link to="/" className="logo-section" style={{ textDecoration: 'none' }}>
-          <LogoAquaChile conCaja cajaSize={36} size={20} />
-          <span className="logo-text">AquaChile</span>
-        </Link>
-        <nav className="nav-menu">
-          <Link to="/" className="nav-item">
-            <FiHome className="nav-icon" />
-            <span>Inicio</span>
+      {/* CABECERA CON IMAGEN DE FONDO Y CORTE DIAGONAL */}
+      <div
+        className="cargos-top-banner"
+        style={{ backgroundImage: `url(${sunsetHeaderImg})` }}
+      >
+        <header className="navbar-landing dark-nav">
+          <Link to="/" className="logo-section" aria-label="AquaChile Inicio">
+            <LogoAquaChile size={28} className="navbar-diamonds" />
+            <span className="logo-text">
+              <span className="cap-big">A</span>QUA<span className="cap-big">C</span>HILE
+            </span>
           </Link>
-          <Link to="/sobre-nosotros" className="nav-item">
-            <FiUser className="nav-icon" />
-            <span>Sobre Nosotros</span>
-          </Link>
-          <Link to="/#contacto" className="nav-item">
-            <FiMail className="nav-icon" />
-            <span>Contacto</span>
-          </Link>
-          <Link to="/login" className="btn-iniciar-sesion">
-            <FiLock className="btn-icon" />
-            <span>Iniciar Sesión</span>
-          </Link>
-        </nav>
-      </header>
 
-      <section className="cargos-hero">
-        <div className="cargos-hero-content">
-          <h1>Oportunidades Laborales</h1>
-          <p>Únete a nuestro equipo. Encuentra tu lugar en nuestra familia organizada por áreas de desarrollo y sé parte del crecimiento de la acuicultura sostenible.</p>
-        </div>
-      </section>
+          <nav className="nav-menu">
+            <Link to="/" className="nav-item">
+              <FiHome className="nav-icon" />
+              <span>Inicio</span>
+            </Link>
+            <Link to="/sobre-nosotros" className="nav-item">
+              <FiUser className="nav-icon" />
+              <span>Sobre Nosotros</span>
+            </Link>
+            <Link to="/#contacto" className="nav-item">
+              <FiMail className="nav-icon" />
+              <span>Contacto</span>
+            </Link>
+            <Link to="/login" className="btn-iniciar-sesion">
+              <FiLock className="btn-icon" />
+              <span>Iniciar Sesión</span>
+            </Link>
+          </nav>
+        </header>
+
+        <section className="cargos-hero">
+          <div className="cargos-hero-content">
+            <h1>Oportunidades Laborales</h1>
+            <p>
+              Únete a nuestro equipo. Encuentra tu lugar en nuestra familia organizada por áreas de desarrollo y sé parte del crecimiento de la acuicultura sostenible.
+            </p>
+          </div>
+        </section>
+      </div>
 
       <main className="cargos-main">
         {!cargando && !error && ofertas.length > 0 && (
@@ -146,33 +158,32 @@ const CargosDisponibles = () => {
         )}
 
         {cargando ? (
-          <div style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
+          <div className="cargos-status-box">
             Cargando oportunidades laborales...
           </div>
         ) : error ? (
-          <div style={{ textAlign: 'center', padding: '40px 0', color: '#dc2626' }}>
+          <div className="cargos-status-box cargos-status-error">
             {error}
           </div>
         ) : ofertas.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '40px 20px' }}>
+          <div className="cargos-status-box">
             <h3>Actualmente no hay vacantes publicadas</h3>
-            <p style={{ color: '#64748b', marginBottom: '20px' }}>
+            <p>
               Puedes enviarnos igualmente tus antecedentes mediante nuestra postulación general.
             </p>
-            <Link to="/postular" className="btn-postular-modern" style={{ display: 'inline-flex' }}>
+            <Link to="/postular" className="btn-postular-solid">
               Postulación General <FiArrowRight />
             </Link>
           </div>
         ) : familiasVisibles.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '40px 20px' }}>
+          <div className="cargos-status-box">
             <h3>No encontramos vacantes con esos filtros</h3>
-            <p style={{ color: '#64748b', marginBottom: '16px' }}>
+            <p>
               Prueba cambiando el texto de búsqueda o seleccionando otra área.
             </p>
             <button
               type="button"
-              className="btn-postular-modern"
-              style={{ border: 'none', cursor: 'pointer' }}
+              className="btn-postular-solid"
               onClick={() => {
                 setBusqueda('');
                 setFamiliaActiva('TODAS');
@@ -199,7 +210,7 @@ const CargosDisponibles = () => {
                         <div className="cargo-name">
                           <FiCheckCircle className="check-icon-modern" />
                           <div>
-                            <span>{oferta.tituloCargo}</span>
+                            <span className="cargo-item-title">{oferta.tituloCargo}</span>
                             <div className="cargo-meta-tags">
                               {oferta.ubicacion && (
                                 <span><FiMapPin /> {oferta.ubicacion}</span>
@@ -311,7 +322,7 @@ const CargosDisponibles = () => {
               </button>
               <Link
                 to={`/postular?familia=${encodeURIComponent(ofertaDetalle.familiaCargo || 'General')}&cargo=${encodeURIComponent(ofertaDetalle.tituloCargo)}`}
-                className="btn-postular-modern"
+                className="btn-postular-solid"
               >
                 Postular a este cargo <FiArrowRight />
               </Link>
