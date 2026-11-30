@@ -1,0 +1,82 @@
+package com.duoc.aquachile.service;
+
+import com.duoc.aquachile.dto.EvaluacionRequestDTO;
+import com.duoc.aquachile.model.EstadoSolicitud;
+import com.duoc.aquachile.model.Evaluacion;
+import com.duoc.aquachile.model.Oferta;
+import com.duoc.aquachile.model.SolicitudEvaluacion;
+import com.duoc.aquachile.repository.EvaluacionRepository;
+import com.duoc.aquachile.repository.OfertaRepository;
+import com.duoc.aquachile.repository.SolicitudRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class EvaluacionServiceTest {
+
+    @Mock private EvaluacionRepository evaluacionRepository;
+    @Mock private SolicitudService solicitudService;
+    @Mock private SolicitudRepository solicitudRepository;
+    @Mock private OfertaRepository ofertaRepository;
+
+    @InjectMocks
+    private EvaluacionService evaluacionService;
+
+    @Test
+    void registrarEvaluacion_Apto_DescuentaCupoYDesactivaSiLlegaACero() {
+        SolicitudEvaluacion solicitud = new SolicitudEvaluacion();
+        solicitud.setId(10L);
+        solicitud.setCargo("Buzo Comercial");
+
+        Oferta oferta = new Oferta();
+        oferta.setCuposDisponibles(1);
+        oferta.setEstadoActivo(true);
+
+        EvaluacionRequestDTO dto = new EvaluacionRequestDTO();
+        dto.setSolicitudId(10L);
+        dto.setResultadoGeneral("Apto");
+        dto.setObservaciones("Excelente desempeño");
+
+        when(solicitudService.obtenerPorId(10L)).thenReturn(solicitud);
+        when(evaluacionRepository.save(any(Evaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(ofertaRepository.findFirstByTituloCargoIgnoreCaseAndEstadoActivoTrue("Buzo Comercial"))
+                .thenReturn(Optional.of(oferta));
+
+        Evaluacion res = evaluacionService.registrarEvaluacion(dto);
+
+        assertEquals("Apto", res.getResultadoGeneral());
+        assertEquals(EstadoSolicitud.FINALIZADA, solicitud.getEstado());
+        assertEquals(0, oferta.getCuposDisponibles());
+        assertFalse(oferta.getEstadoActivo());
+        verify(ofertaRepository).save(oferta);
+    }
+
+    @Test
+    void registrarEvaluacion_NoApto_NoDescuentaCupos() {
+        SolicitudEvaluacion solicitud = new SolicitudEvaluacion();
+        solicitud.setId(11L);
+        solicitud.setCargo("Buzo Comercial");
+
+        EvaluacionRequestDTO dto = new EvaluacionRequestDTO();
+        dto.setSolicitudId(11L);
+        dto.setResultadoGeneral("No Apto");
+        dto.setObservaciones("No cumple perfil");
+
+        when(solicitudService.obtenerPorId(11L)).thenReturn(solicitud);
+        when(evaluacionRepository.save(any(Evaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        evaluacionService.registrarEvaluacion(dto);
+
+        assertEquals(EstadoSolicitud.FINALIZADA, solicitud.getEstado());
+        verify(ofertaRepository, never()).save(any());
+    }
+}
