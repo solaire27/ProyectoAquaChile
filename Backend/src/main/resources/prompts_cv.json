@@ -25,7 +25,7 @@
       "sin disponibilidad para turnos",
       "CV ilegible o sin datos de contacto"
     ],
-    "prompt_base": "Evalúa el CV para Operario de Planta en AquaChile. Prioriza estabilidad laboral, experiencia en plantas de alimentos o procesos industriales y cumplimiento de normas de seguridad e inocuidad. Entrega puntaje 1-10 y 2 preguntas de entrevista.",
+    "prompt_base": "Evalúa el CV para Operario de Planta en AquaChile. Prioriza estabilidad laboral, experiencia en plantas de alimentos o procesos industriales y cumplimiento de normas de seguridad e inocuidad. Entrega puntaje 1-10 y 3 preguntas de entrevista.",
     "respuesta_guia_esperada": {
       "ejemplo_salida": "Puntaje orientativo: 8/10. Criterios: Experiencia en planta de alimentos y manejo de BPM (+), sin mención explícita de disponibilidad para turnos nocturnos (-). Preguntas sugeridas: 1) ¿Tienes experiencia trabajando en turnos rotativos? 2) ¿Qué normas de inocuidad aplicabas en tu trabajo anterior? Nota: Apoyo orientativo sujeto a revisión humana obligatoria."
     },
