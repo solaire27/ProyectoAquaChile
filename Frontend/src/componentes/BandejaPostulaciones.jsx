@@ -42,6 +42,7 @@ const BandejaPostulaciones = ({
             const coincideTexto =
                 !q ||
                 (sol.nombreCandidato || '').toLowerCase().includes(q) ||
+                (sol.rutCandidato || '').toLowerCase().includes(q) ||
                 (sol.cargo || '').toLowerCase().includes(q) ||
                 `#sol-${sol.id}`.includes(q);
             const coincideFamilia = filtroFamilia === 'TODAS' || sol.familiaCargo === filtroFamilia;
@@ -98,7 +99,7 @@ const BandejaPostulaciones = ({
                             <FiSearch className="search-icon" />
                             <input
                                 type="text"
-                                placeholder="Buscar por nombre, cargo o #ID..."
+                                placeholder="Buscar por nombre, RUT, cargo o #ID..."
                                 value={busqueda}
                                 onChange={(e) => setBusqueda(e.target.value)}
                             />
@@ -211,6 +212,11 @@ const BandejaPostulaciones = ({
                                     <div>
                                         <h4>{sol.nombreCandidato}</h4>
                                         <p>{sol.cargo}</p>
+                                        {sol.rutCandidato && (
+                                            <span className="kanban-card-rut" style={{ marginTop: '4px', marginBottom: 0 }}>
+                                                RUT: {sol.rutCandidato}
+                                            </span>
+                                        )}
                                     </div>
                                 </div>
 

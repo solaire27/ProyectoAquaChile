@@ -137,7 +137,7 @@ const TableroKanban = ({
                             <FiSearch className="search-icon" />
                             <input
                                 type="text"
-                                placeholder="Filtrar por nombre, cargo o #ID..."
+                                placeholder="Filtrar por nombre, RUT, cargo o #ID..."
                                 value={busqueda}
                                 onChange={(e) => setBusqueda(e.target.value)}
                             />
@@ -346,16 +346,18 @@ const TableroKanban = ({
                                                             {sol.resultadoEvaluacion}
                                                         </span>
                                                     )}
+                                                    {mostrarFiltroPsicologo && sol.nombreResponsable && (
+                                                        <span className="kanban-psi-owner-chip" title={`Psicólogo responsable: ${sol.nombreResponsable}`}>
+                                                            <FiUserCheck />
+                                                            <span>{sol.nombreResponsable}</span>
+                                                        </span>
+                                                    )}
                                                 </div>
 
                                                 <h4 className="trello-card-title">{sol.nombreCandidato}</h4>
                                                 <p className="trello-card-subtitle">{sol.cargo}</p>
-
-                                                {mostrarFiltroPsicologo && sol.nombreResponsable && (
-                                                    <div className="kanban-psi-owner-chip" title="Psicólogo responsable">
-                                                        <FiUserCheck />
-                                                        <span>{sol.nombreResponsable}</span>
-                                                    </div>
+                                                {sol.rutCandidato && (
+                                                    <span className="kanban-card-rut">RUT: {sol.rutCandidato}</span>
                                                 )}
 
                                                 {sol.fechaEntrevista && (

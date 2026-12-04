@@ -47,6 +47,7 @@ const PostulacionesFinalizadas = ({
                 const coincideTexto =
                     !q ||
                     (sol.nombreCandidato || '').toLowerCase().includes(q) ||
+                    (sol.rutCandidato || '').toLowerCase().includes(q) ||
                     (sol.cargo || '').toLowerCase().includes(q) ||
                     (sol.nombreResponsable || '').toLowerCase().includes(q) ||
                     `#sol-${sol.id}`.includes(q);
@@ -149,7 +150,7 @@ const PostulacionesFinalizadas = ({
                             <FiSearch className="search-icon" />
                             <input
                                 type="text"
-                                placeholder="Buscar por candidato, cargo o #ID..."
+                                placeholder="Buscar por candidato, RUT, cargo o #ID..."
                                 value={busqueda}
                                 onChange={(e) => setBusqueda(e.target.value)}
                             />
@@ -266,7 +267,9 @@ const PostulacionesFinalizadas = ({
                                                     <div className="mini-avatar">{obtenerIniciales(sol.nombreCandidato)}</div>
                                                     <div>
                                                         <div className="candidate-strong">{sol.nombreCandidato}</div>
-                                                        <div className="candidate-sub">#SOL-{sol.id}</div>
+                                                        <div className="candidate-sub">
+                                                            #SOL-{sol.id}{sol.rutCandidato ? ` · ${sol.rutCandidato}` : ''}
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </td>

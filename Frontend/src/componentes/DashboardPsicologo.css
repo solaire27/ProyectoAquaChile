@@ -3478,15 +3478,27 @@
 .kanban-psi-owner-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-  padding: 4px 9px;
+  gap: 5px;
+  margin-left: auto;
+  margin-bottom: 0;
+  padding: 3px 8px;
   border-radius: 6px;
   background: rgba(168, 85, 247, 0.14);
   border: 1px solid rgba(192, 132, 252, 0.32);
   color: #d8b4fe;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
+  max-width: 155px;
+}
+
+.kanban-psi-owner-chip svg {
+  flex-shrink: 0;
+}
+
+.kanban-psi-owner-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Burbuja (i) y aviso informativo en columna Finalizadas */
@@ -3835,4 +3847,19 @@
   .nueva-postulacion-card {
     padding: 20px 18px;
   }
+}
+
+.kanban-card-rut {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  margin-top: -6px;
+  margin-bottom: 10px;
+  letter-spacing: 0.2px;
+}
+
+.meta-rut-val {
+  font-variant-numeric: tabular-nums;
+  color: #e0f2fe;
 }

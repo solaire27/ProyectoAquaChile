@@ -11,6 +11,7 @@ public class SolicitudResponseDTO {
 
     private Long candidatoId;
     private String nombreCandidato;
+    private String rutCandidato;
     private String urlCv;
 
     private Long responsableId;

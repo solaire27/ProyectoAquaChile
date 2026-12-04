@@ -447,7 +447,9 @@ const MetricasPsicologo = ({
                                                             <div className="mini-avatar">{obtenerIniciales(sol.nombreCandidato)}</div>
                                                             <div>
                                                                 <div className="candidate-strong">{sol.nombreCandidato}</div>
-                                                                <div className="candidate-sub">#SOL-{sol.id}</div>
+                                                                <div className="candidate-sub">
+                                                                    #SOL-{sol.id}{sol.rutCandidato ? ` · ${sol.rutCandidato}` : ''}
+                                                                </div>
                                                             </div>
                                                         </div>
                                                     </td>

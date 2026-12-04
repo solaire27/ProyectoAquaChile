@@ -7,7 +7,7 @@ import {
     FiUserCheck, FiFileText, FiBriefcase,
     FiCalendar, FiRefreshCw, FiUsers, FiUserPlus,
     FiExternalLink, FiPrinter, FiInfo, FiShield, FiInbox,
-    FiCornerUpLeft, FiMessageSquare, FiArchive, FiLock
+    FiCornerUpLeft, FiMessageSquare, FiArchive, FiLock, FiCreditCard
 } from 'react-icons/fi';
 import api from '../services/api';
 import { analizarEstadoIa, parsearAnalisisIa } from '../utils/iaHelper';
@@ -210,33 +210,50 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     };
 
     const fetchSolicitudes = async (silencioso = false) => {
-        if (!silencioso) setLoading(true);
+            if (!silencioso) setLoading(true);
 
-        try {
-            const response = await api.get('/solicitudes');
-            if (Array.isArray(response.data)) {
-                setSolicitudes(response.data);
-                setSolicitudSeleccionada(prev => {
-                    if (!prev) return null;
-                    return response.data.find(item => item.id === prev.id) || prev;
-                });
-            }
+            try {
+                const [resSolicitudes, resCandidatos] = await Promise.all([
+                    api.get('/solicitudes'),
+                    api.get('/candidatos').catch(() => ({ data: [] }))
+                ]);
 
-            await cargarMetricasEquipo();
-        } catch (error) {
-            console.error('Error al cargar solicitudes:', error);
-            if (error.response?.status === 401 || error.response?.status === 403) {
-                mostrarToast('Tu sesión expiró o no tienes permisos suficientes.', 'error');
-                if (error.response?.status === 401) {
-                    setTimeout(() => alCerrarSesion(), 1200);
+                const mapaRutPorCandidato = {};
+                if (Array.isArray(resCandidatos?.data)) {
+                    resCandidatos.data.forEach(c => {
+                        if (c?.id && c?.rut) {
+                            mapaRutPorCandidato[c.id] = c.rut;
+                        }
+                    });
                 }
-            } else {
-                mostrarToast('No se pudieron actualizar las solicitudes.', 'error');
+
+                if (Array.isArray(resSolicitudes.data)) {
+                    const enriquecidas = resSolicitudes.data.map(sol => ({
+                        ...sol,
+                        rutCandidato: sol.rutCandidato || mapaRutPorCandidato[sol.candidatoId] || ''
+                    }));
+                    setSolicitudes(enriquecidas);
+                    setSolicitudSeleccionada(prev => {
+                        if (!prev) return null;
+                        return enriquecidas.find(item => item.id === prev.id) || prev;
+                    });
+                }
+
+                await cargarMetricasEquipo();
+            } catch (error) {
+                console.error('Error al cargar solicitudes:', error);
+                if (error.response?.status === 401 || error.response?.status === 403) {
+                    mostrarToast('Tu sesión expiró o no tienes permisos suficientes.', 'error');
+                    if (error.response?.status === 401) {
+                        setTimeout(() => alCerrarSesion(), 1200);
+                    }
+                } else {
+                    mostrarToast('No se pudieron actualizar las solicitudes.', 'error');
+                }
+            } finally {
+                setLoading(false);
             }
-        } finally {
-            setLoading(false);
-        }
-    };
+        };
 
     useEffect(() => {
         fetchSolicitudes();
@@ -502,6 +519,10 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                 <p class="subtitle">Postulación al cargo de <strong>${escaparHtml(sol.cargo)}</strong> (${escaparHtml(sol.familiaCargo || 'General')})</p>
 
                 <div class="grid">
+                    <div>
+                        <div class="field-label">RUT del Postulante</div>
+                        <div class="field-val">${escaparHtml(sol.rutCandidato || 'No registrado')}</div>
+                    </div>
                     <div>
                         <div class="field-label">Etapa Actual</div>
                         <div class="field-val">${escaparHtml(etapa)}</div>
@@ -816,6 +837,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         const query = busqueda.toLowerCase();
         const coincideTexto =
             (sol.nombreCandidato || '').toLowerCase().includes(query) ||
+            (sol.rutCandidato || '').toLowerCase().includes(query) ||
             (sol.cargo || '').toLowerCase().includes(query) ||
             (sol.nombreResponsable || '').toLowerCase().includes(query) ||
             `#sol-${sol.id}`.includes(query);
@@ -1155,6 +1177,12 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                             }}
                                         >
                                             {solicitudSeleccionada.familiaCargo || 'General'}
+                                        </span>
+                                    </div>
+                                    <div className="meta-item">
+                                        <span className="meta-label">RUT</span>
+                                        <span className="meta-val meta-rut-val">
+                                            <FiCreditCard /> {solicitudSeleccionada.rutCandidato || 'Sin RUT'}
                                         </span>
                                     </div>
                                     <div className="meta-item">

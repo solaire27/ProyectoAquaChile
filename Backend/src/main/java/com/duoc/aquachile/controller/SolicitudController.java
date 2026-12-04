@@ -73,6 +73,7 @@ public class SolicitudController {
                 .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
         return ResponseEntity.ok(mapearAResponse(solicitudService.desasignarSolicitud(id, correoUsuario, esAdmin)));
     }
+
     @PreAuthorize("hasAnyRole('ADMIN', 'PSICOLOGO')")
     @PatchMapping("/{id}/estado")
     public ResponseEntity<SolicitudResponseDTO> actualizarEstado(@PathVariable Long id, @Valid @RequestBody SolicitudEstadoUpdateDTO dto) {
@@ -153,6 +154,7 @@ public class SolicitudController {
         dto.setId(entidad.getId());
         dto.setCandidatoId(entidad.getCandidato().getId());
         dto.setNombreCandidato(entidad.getCandidato().getNombre());
+        dto.setRutCandidato(entidad.getCandidato() != null ? entidad.getCandidato().getRut() : null);
         dto.setUrlCv(entidad.getCandidato().getUrlCv());
         if (entidad.getResponsable() != null) {
             dto.setResponsableId(entidad.getResponsable().getId());
