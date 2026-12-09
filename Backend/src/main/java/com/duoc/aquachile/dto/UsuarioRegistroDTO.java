@@ -4,6 +4,7 @@ import com.duoc.aquachile.model.RolUsuario;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
 @Data
@@ -14,6 +15,11 @@ public class UsuarioRegistroDTO {
 
     @NotBlank(message = "El correo es obligatorio")
     @Email(message = "Debe tener un formato de correo válido")
+    @Pattern(
+            regexp = "^[A-Za-z0-9._%+-]+@aquachile\\.cl$",
+            flags = Pattern.Flag.CASE_INSENSITIVE,
+            message = "El correo institucional debe pertenecer al dominio @aquachile.cl"
+    )
     private String correo;
 
     @NotBlank(message = "La contraseña es obligatoria")
