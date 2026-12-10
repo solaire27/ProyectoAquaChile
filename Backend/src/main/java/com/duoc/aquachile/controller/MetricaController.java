@@ -1,15 +1,21 @@
 package com.duoc.aquachile.controller;
 
+import com.duoc.aquachile.dto.PlazosResumenDTO;
 import com.duoc.aquachile.model.EstadoSolicitud;
 import com.duoc.aquachile.model.RolUsuario;
 import com.duoc.aquachile.model.SolicitudEvaluacion;
 import com.duoc.aquachile.model.Usuario;
 import com.duoc.aquachile.repository.SolicitudRepository;
 import com.duoc.aquachile.repository.UsuarioRepository;
+import com.duoc.aquachile.service.PlazoService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.temporal.ChronoUnit;
@@ -20,17 +26,34 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/metricas")
+@Tag(name = "Métricas", description = "Indicadores del equipo, plazos y casos atrasados (panel de Jefatura)")
 public class MetricaController {
 
     private final UsuarioRepository usuarioRepository;
     private final SolicitudRepository solicitudRepository;
+    private final PlazoService plazoService;
 
-    public MetricaController(UsuarioRepository usuarioRepository, SolicitudRepository solicitudRepository) {
+    public MetricaController(UsuarioRepository usuarioRepository,
+                             SolicitudRepository solicitudRepository,
+                             PlazoService plazoService) {
         this.usuarioRepository = usuarioRepository;
         this.solicitudRepository = solicitudRepository;
+        this.plazoService = plazoService;
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'ANALISTA')")
+    @Operation(summary = "Plazos y casos atrasados (EFT-E10)",
+            description = "Solicitudes abiertas con días en la etapa actual vs. plazo de la etapa, total de atrasadas, "
+                    + "atrasadas por etapa, tiempo promedio por etapa (desde la bitácora) y carga por evaluador.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ANALISTA', 'JEFATURA')")
+    @GetMapping("/plazos")
+    public ResponseEntity<PlazosResumenDTO> obtenerPlazos(
+            @Parameter(description = "Opcional: filtra por evaluador (id del usuario responsable)")
+            @RequestParam(required = false) Long responsableId) {
+        return ResponseEntity.ok(plazoService.calcular(responsableId));
+    }
+
+    @Operation(summary = "Métricas por psicólogo (carga, finalizadas, dictámenes y días promedio de resolución)")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ANALISTA', 'JEFATURA')")
     @GetMapping("/psicologos")
     public ResponseEntity<Map<String, Object>> obtenerMetricasPsicologos() {
         List<Usuario> psicologos = usuarioRepository.findAll().stream()

@@ -32,7 +32,7 @@ public class TrazabilidadController {
     }
 
     @Operation(summary = "Bitácora cronológica de la solicitud (cambios de estado, asignaciones, agendamientos y cierre)")
-    @PreAuthorize("hasAnyRole('ADMIN', 'PSICOLOGO', 'ANALISTA')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PSICOLOGO', 'ANALISTA', 'JEFATURA')")
     @GetMapping("/{id}/bitacora")
     public ResponseEntity<List<BitacoraResponseDTO>> bitacora(@PathVariable Long id) {
         return ResponseEntity.ok(bitacoraService.listarPorSolicitud(id));

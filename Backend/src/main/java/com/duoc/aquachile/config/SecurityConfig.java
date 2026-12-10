@@ -3,6 +3,7 @@ package com.duoc.aquachile.config;
 import com.duoc.aquachile.security.JwtFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -39,9 +40,14 @@ public class SecurityConfig {
                                 "/swagger-ui.html",
                                 "/v3/api-docs/**"
                         ).permitAll()
-                        // 2. El resto de la API requiere JWT obligatoriamente
-                        .requestMatchers("/api/**").authenticated()
-                        // 3. Permitir el frontend (index.html, /assets/** y rutas de React)
+                        // 2. Lecturas (GET) de la API: cualquier usuario con JWT válido; cada endpoint
+                        //    restringe además por rol con @PreAuthorize.
+                        .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
+                        // 3. Escrituras (POST/PUT/PATCH/DELETE): nunca JEFATURA (rol de solo consulta, EFT-E10).
+                        //    Es una segunda barrera además de @PreAuthorize: si mañana alguien agrega un
+                        //    endpoint de escritura y olvida la anotación, JEFATURA igual recibe 403.
+                        .requestMatchers("/api/**").hasAnyRole("ADMIN", "PSICOLOGO", "ANALISTA")
+                        // 4. Permitir el frontend (index.html, /assets/** y rutas de React)
                         .anyRequest().permitAll()
                 )
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);

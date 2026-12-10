@@ -5,6 +5,7 @@ import com.duoc.aquachile.model.RolUsuario;
 import com.duoc.aquachile.model.Usuario;
 import com.duoc.aquachile.repository.OfertaRepository;
 import com.duoc.aquachile.repository.UsuarioRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,6 +15,14 @@ import java.util.List;
 
 @Configuration
 public class DataInitializer {
+
+    // Usuario demo de Jefatura (EFT-E10). Solo se crea si se define la variable de entorno
+    // DEMO_JEFATURA_PASSWORD: así no queda una clave fija en el código ni en Railway por defecto.
+    @Value("${demo.jefatura.correo:jefatura@aquachile.cl}")
+    private String correoJefaturaDemo;
+
+    @Value("${demo.jefatura.password:}")
+    private String passwordJefaturaDemo;
 
     @Bean
     public CommandLineRunner cargarDatos(
@@ -31,6 +40,18 @@ public class DataInitializer {
 
                 usuarioRepository.save(admin);
                 System.out.println("Usuario administrador creado automáticamente: admin@aquachile.cl / admin123");
+            }
+
+            // 1b. Usuario demo JEFATURA (solo lectura), si se configuró su clave por variable de entorno
+            if (passwordJefaturaDemo != null && !passwordJefaturaDemo.isBlank()
+                    && usuarioRepository.findByCorreo(correoJefaturaDemo).isEmpty()) {
+                Usuario jefatura = new Usuario();
+                jefatura.setNombre("Jefatura Demo");
+                jefatura.setCorreo(correoJefaturaDemo);
+                jefatura.setPassword(passwordEncoder.encode(passwordJefaturaDemo));
+                jefatura.setRol(RolUsuario.JEFATURA);
+                usuarioRepository.save(jefatura);
+                System.out.println("Usuario JEFATURA demo creado: " + correoJefaturaDemo);
             }
 
             // 2. Precargar las 15 ofertas base (solo las que no existan aún por título)

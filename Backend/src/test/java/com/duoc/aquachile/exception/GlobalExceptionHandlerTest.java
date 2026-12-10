@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
@@ -96,6 +97,17 @@ class GlobalExceptionHandlerTest {
         assertNotNull(response.getBody());
         assertEquals(500, response.getBody().getStatus());
         assertEquals("Ocurrió un error inesperado en el servidor", response.getBody().getMessage());
+        assertEquals("/api/test", response.getBody().getPath());
+    }
+
+    @Test
+    void handleAccessDenied_Retorna403() {
+        ResponseEntity<ErrorResponseDTO> response =
+                handler.handleAccessDenied(new AccessDeniedException("Access Denied"), request);
+
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(403, response.getBody().getStatus());
         assertEquals("/api/test", response.getBody().getPath());
     }
 }
