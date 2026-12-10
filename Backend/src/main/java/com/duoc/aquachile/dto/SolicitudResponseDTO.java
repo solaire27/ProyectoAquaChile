@@ -36,4 +36,8 @@ public class SolicitudResponseDTO {
     // --- Reserva en Google Calendar ---
     private String meetUrl;
     private String estadoReserva;
+    // --- Carpeta privada (EFT-E07): solo indicadores; los archivos se bajan por /carpeta ---
+    private boolean tieneInforme;
+    private boolean tieneAnotaciones;
+    private boolean autorizacionTranscripcion;
 }

@@ -24,6 +24,7 @@ public class SupabaseStorageService {
         this.restTemplate = new RestTemplate();
     }
 
+    private static final String BUCKET = "cv_candidatos";
     private static final long MAX_CV_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
     public String subirCv(MultipartFile archivo, String nombrePostulante) {
@@ -33,14 +34,9 @@ public class SupabaseStorageService {
             String nombreOriginal = archivo.getOriginalFilename() != null ? archivo.getOriginalFilename() : "cv.pdf";
             String nombreLimpio = limpiarTexto(nombreOriginal);
 
-            String basePostulante = (nombrePostulante != null && !nombrePostulante.isBlank())
-                    ? limpiarTexto(nombrePostulante).toLowerCase()
-                    : "postulante";
+            String rutaCarpeta = generarNombreCarpeta(nombrePostulante) + "/" + nombreLimpio;
 
-            String idUnico = UUID.randomUUID().toString().substring(0, 8);
-            String rutaCarpeta = basePostulante + "_" + idUnico + "/" + nombreLimpio;
-
-            String endpoint = supabaseUrl + "/storage/v1/object/cv_candidatos/" + rutaCarpeta;
+            String endpoint = supabaseUrl + "/storage/v1/object/" + BUCKET + "/" + rutaCarpeta;
 
             HttpHeaders headers = new HttpHeaders();
             headers.setBearerAuth(serviceRoleKey);
@@ -82,9 +78,53 @@ public class SupabaseStorageService {
                 .replaceAll("[^a-zA-Z0-9._-]", "_");
     }
 
-    public byte[] descargarCv(String nombreArchivo) {
+    /**
+     * Nombre de la carpeta privada del postulante: {nombre_limpio}_{uuid8}. Es la misma regla
+     * que usa el CV, para que informe y anotaciones queden juntos (EFT-E07).
+     */
+    public String generarNombreCarpeta(String nombrePostulante) {
+        String basePostulante = (nombrePostulante != null && !nombrePostulante.isBlank())
+                ? limpiarTexto(nombrePostulante).toLowerCase()
+                : "postulante";
+        return basePostulante + "_" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /**
+     * Sube (o reemplaza, con x-upsert) un archivo en una ruta exacta del bucket privado.
+     * La validación de formato y tamaño la hace quien llama (CarpetaPostulanteService).
+     */
+    public String subirArchivo(String ruta, byte[] contenido, String contentType) {
         try {
-            String endpoint = supabaseUrl + "/storage/v1/object/cv_candidatos/" + nombreArchivo;
+            String endpoint = supabaseUrl + "/storage/v1/object/" + BUCKET + "/" + ruta;
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(serviceRoleKey);
+            headers.setContentType(MediaType.parseMediaType(contentType));
+            headers.set("x-upsert", "true");
+
+            ResponseEntity<String> response = restTemplate.exchange(
+                    endpoint, HttpMethod.POST, new HttpEntity<>(contenido, headers), String.class);
+
+            if (!response.getStatusCode().is2xxSuccessful()) {
+                throw new RuntimeException("Supabase respondió " + response.getStatusCode());
+            }
+            return ruta;
+        } catch (Exception e) {
+            throw new RuntimeException("Error al subir el archivo a Supabase: " + e.getMessage());
+        }
+    }
+
+    public byte[] descargarCv(String nombreArchivo) {
+        return descargar(nombreArchivo, "el CV");
+    }
+
+    public byte[] descargarArchivo(String ruta) {
+        return descargar(ruta, "el archivo");
+    }
+
+    private byte[] descargar(String ruta, String etiqueta) {
+        try {
+            String endpoint = supabaseUrl + "/storage/v1/object/" + BUCKET + "/" + ruta;
 
             HttpHeaders headers = new HttpHeaders();
             headers.setBearerAuth(serviceRoleKey);
@@ -95,10 +135,10 @@ public class SupabaseStorageService {
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 return response.getBody();
             } else {
-                throw new RuntimeException("No se pudo descargar el CV desde Supabase: " + response.getStatusCode());
+                throw new RuntimeException("No se pudo descargar " + etiqueta + " desde Supabase: " + response.getStatusCode());
             }
         } catch (Exception e) {
-            throw new RuntimeException("Error al descargar el CV desde Supabase: " + e.getMessage());
+            throw new RuntimeException("Error al descargar " + etiqueta + " desde Supabase: " + e.getMessage());
         }
     }
 }

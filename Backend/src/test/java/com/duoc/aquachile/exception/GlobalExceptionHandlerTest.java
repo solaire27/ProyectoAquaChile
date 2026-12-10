@@ -110,4 +110,32 @@ class GlobalExceptionHandlerTest {
         assertEquals(403, response.getBody().getStatus());
         assertEquals("/api/test", response.getBody().getPath());
     }
+
+    @Test
+    void handleIllegalArgument_Retorna400ConMensaje() {
+        ResponseEntity<ErrorResponseDTO> response =
+                handler.handleIllegalArgument(new IllegalArgumentException("Formato no permitido"), request);
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals("Formato no permitido", response.getBody().getMessage());
+    }
+
+    @Test
+    void handleMaxUpload_Retorna413() {
+        ResponseEntity<ErrorResponseDTO> response = handler.handleMaxUpload(
+                new org.springframework.web.multipart.MaxUploadSizeExceededException(10), request);
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, response.getStatusCode());
+    }
+
+    @Test
+    void handleResponseStatus_RespetaElCodigo() {
+        ResponseEntity<ErrorResponseDTO> response = handler.handleResponseStatus(
+                new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"), request);
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+        assertEquals("Usuario no encontrado", response.getBody().getMessage());
+
+        ResponseEntity<ErrorResponseDTO> raro = handler.handleResponseStatus(
+                new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatusCode.valueOf(599), "x"), request);
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, raro.getStatusCode());
+    }
 }

@@ -64,4 +64,16 @@ public class SolicitudEvaluacion {
 
     @OneToOne(mappedBy = "solicitud", cascade = CascadeType.REMOVE)
     private Reserva reserva;
+
+    // --- Carpeta privada del postulante (EFT-E07) ---
+    // Rutas dentro del bucket privado cv_candidatos, en la misma carpeta {nombre}_{uuid} del CV.
+    @Column(name = "url_informe", length = 255)
+    private String urlInforme;
+
+    @Column(name = "url_anotaciones", length = 255)
+    private String urlAnotaciones;
+
+    // Registro de que el postulante autorizó la transcripción/anotaciones de su entrevista.
+    @Column(name = "autorizacion_transcripcion", nullable = false)
+    private boolean autorizacionTranscripcion = false;
 }
