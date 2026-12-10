@@ -131,4 +131,58 @@ class UsuarioServiceTest {
         assertEquals(u, usuarioService.validarCredenciales("admin@aquachile.cl", "ok"));
         assertThrows(RuntimeException.class, () -> usuarioService.validarCredenciales("admin@aquachile.cl", "mal"));
     }
+    @Test
+    void crearUsuario_CorreoConMayusculasYEspacios_NormalizaYGuarda() {
+        UsuarioRegistroDTO dto = new UsuarioRegistroDTO();
+        dto.setNombre("Ana Gómez");
+        dto.setCorreo("  Ana.Gomez@AquaChile.CL  ");
+        dto.setPassword("123456");
+        dto.setRol(RolUsuario.ADMIN);
+
+        when(usuarioRepository.findByCorreo("ana.gomez@aquachile.cl")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("123456")).thenReturn("hash123");
+        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Usuario creado = usuarioService.crearUsuario(dto);
+
+        assertEquals("ana.gomez@aquachile.cl", creado.getCorreo());
+        verify(usuarioRepository).save(any(Usuario.class));
+    }
+
+    @Test
+    void crearUsuario_DominioExterno_LanzaBadRequest() {
+        UsuarioRegistroDTO dto = new UsuarioRegistroDTO();
+        dto.setNombre("Usuario Externo");
+        dto.setCorreo("externo@gmail.com");
+        dto.setPassword("123456");
+        dto.setRol(RolUsuario.ADMIN);
+
+        org.springframework.web.server.ResponseStatusException ex = assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> usuarioService.crearUsuario(dto)
+        );
+        assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("@aquachile.cl"));
+        verify(usuarioRepository, never()).save(any());
+    }
+
+    @Test
+    void actualizarUsuario_DominioExterno_LanzaBadRequest() {
+        Usuario existente = new Usuario();
+        existente.setId(1L);
+        existente.setCorreo("analista@aquachile.cl");
+
+        UsuarioUpdateDTO dto = new UsuarioUpdateDTO();
+        dto.setNombre("Analista");
+        dto.setCorreo("analista@aquachile.com");
+        dto.setRol(RolUsuario.ADMIN);
+
+        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(existente));
+
+        assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> usuarioService.actualizarUsuario(1L, dto)
+        );
+        verify(usuarioRepository, never()).save(any());
+    }
 }

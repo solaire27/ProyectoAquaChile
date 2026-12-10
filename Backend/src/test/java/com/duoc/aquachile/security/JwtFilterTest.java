@@ -9,11 +9,14 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class JwtFilterTest {
+
+    private static final String TEST_SECRET = "ClaveDePruebaParaTestsUnitariosConMasDe32Bytes!";
 
     @AfterEach
     void limpiarContexto() {
@@ -23,12 +26,16 @@ class JwtFilterTest {
     @Test
     void doFilterInternal_TokenValido_AutenticaEnContexto() throws Exception {
         JwtService jwtService = new JwtService();
+        ReflectionTestUtils.setField(jwtService, "secretKey", TEST_SECRET);
+
         Usuario u = new Usuario();
         u.setCorreo("psico@aquachile.cl");
         u.setRol(RolUsuario.PSICOLOGO);
         String token = jwtService.generarToken(u);
 
         JwtFilter filter = new JwtFilter();
+        ReflectionTestUtils.setField(filter, "secretKey", TEST_SECRET);
+
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer " + token);
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -46,6 +53,8 @@ class JwtFilterTest {
     @Test
     void doFilterInternal_TokenInvalido_LimpiaContextoYContinua() throws Exception {
         JwtFilter filter = new JwtFilter();
+        ReflectionTestUtils.setField(filter, "secretKey", TEST_SECRET);
+
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer token.falso.manipulado");
         MockHttpServletResponse response = new MockHttpServletResponse();

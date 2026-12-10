@@ -22,6 +22,8 @@ import java.util.Optional;
 @Service
 public class UsuarioService {
 
+    private static final String DOMINIO_CORPORATIVO = "@aquachile.cl";
+
     private final UsuarioRepository usuarioRepository;
     private final SolicitudRepository solicitudRepository;
     private final PasswordEncoder passwordEncoder;
@@ -46,7 +48,8 @@ public class UsuarioService {
     }
 
     public Usuario crearUsuario(UsuarioRegistroDTO dto) {
-        String correoLimpio = dto.getCorreo().trim();
+        String correoLimpio = dto.getCorreo().trim().toLowerCase();
+        validarDominioCorporativo(correoLimpio);
 
         if (usuarioRepository.findByCorreo(correoLimpio).isPresent()) {
             throw new ConflictException("El correo ya se encuentra registrado en el sistema");
@@ -79,7 +82,9 @@ public class UsuarioService {
         Usuario usuario = usuarioRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
 
-        String correoLimpio = dto.getCorreo().trim();
+        String correoLimpio = dto.getCorreo().trim().toLowerCase();
+        validarDominioCorporativo(correoLimpio);
+
         Optional<Usuario> existentePorCorreo = usuarioRepository.findByCorreo(correoLimpio);
         if (existentePorCorreo.isPresent() && !existentePorCorreo.get().getId().equals(id)) {
             throw new ConflictException("El correo ya está en uso por otro usuario");
@@ -126,5 +131,15 @@ public class UsuarioService {
         }
 
         return usuario;
+    }
+
+    private void validarDominioCorporativo(String correo) {
+        if (correo == null || !correo.endsWith(DOMINIO_CORPORATIVO)
+                || correo.length() <= DOMINIO_CORPORATIVO.length()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El correo institucional debe pertenecer al dominio @aquachile.cl"
+            );
+        }
     }
 }
