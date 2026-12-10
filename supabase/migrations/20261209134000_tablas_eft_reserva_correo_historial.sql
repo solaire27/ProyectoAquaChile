@@ -23,31 +23,24 @@ CREATE TABLE IF NOT EXISTS envio_correo (
     fecha_envio TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
--- 1. OFERTAS: reemplazar columna booleana ('activa' / 'activo') por 'estado'
+-- 1. OFERTAS: agregar columna 'estado' manteniendo 'estado_activo' hasta migrar Java
 ALTER TABLE ofertas
     ADD COLUMN IF NOT EXISTS estado VARCHAR(20) NOT NULL DEFAULT 'BORRADOR';
 
 DO $$
 BEGIN
-  IF EXISTS (
+   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'ofertas' AND column_name = 'activa'
-  ) THEN
-    EXECUTE 'UPDATE ofertas SET estado = CASE WHEN activa = TRUE THEN ''PUBLICADA'' ELSE ''CERRADA'' END';
-EXECUTE 'ALTER TABLE ofertas DROP COLUMN activa';
-ELSIF EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'ofertas' AND column_name = 'activo'
-  ) THEN
-    EXECUTE 'UPDATE ofertas SET estado = CASE WHEN activo = TRUE THEN ''PUBLICADA'' ELSE ''CERRADA'' END';
-EXECUTE 'ALTER TABLE ofertas DROP COLUMN activo';
-END IF;
+    WHERE table_schema = 'public' AND table_name = 'ofertas' AND column_name = 'estado_activo'
+   ) THEN
+    EXECUTE 'UPDATE ofertas SET estado = CASE WHEN estado_activo = TRUE THEN ''PUBLICADA'' ELSE ''CERRADA'' END';
+  END IF;
 END $$;
 
 ALTER TABLE ofertas DROP CONSTRAINT IF EXISTS chk_ofertas_estado;
 ALTER TABLE ofertas
-    ADD CONSTRAINT chk_ofertas_estado
-        CHECK (estado IN ('BORRADOR', 'PUBLICADA', 'CERRADA'));
+  ADD CONSTRAINT chk_ofertas_estado
+  CHECK (estado IN ('BORRADOR', 'PUBLICADA', 'CERRADA'));
 
 -- 2. BITÁCORA: reemplazar historial_estado por bitacora_solicitud
 DROP TABLE IF EXISTS historial_estado;
