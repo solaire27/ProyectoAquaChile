@@ -87,6 +87,14 @@ class SolicitudControllerTest {
         assertEquals(HttpStatus.OK, entrevistaRes.getStatusCode());
         assertTrue(((Map<?, ?>) entrevistaRes.getBody()).containsKey("googleCalendarUrl"));
 
+        Reserva reserva = new Reserva();
+        reserva.setUrlMeet("https://meet.google.com/abc-defg-hij");
+        reserva.setEstado(EstadoReserva.AGENDADA);
+        sol.setReserva(reserva);
+        Map<?, ?> conMeet = (Map<?, ?>) solicitudController.agendarEntrevista(10L, entDto).getBody();
+        assertEquals("https://meet.google.com/abc-defg-hij", conMeet.get("meetUrl"));
+        assertEquals("AGENDADA", conMeet.get("estadoReserva"));
+
         assertEquals(HttpStatus.NO_CONTENT, solicitudController.eliminar(10L).getStatusCode());
     }
 

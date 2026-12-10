@@ -84,6 +84,31 @@ public class EmailService {
             boolean esReprogramacion,
             String nombrePsicologo,
             String correoPsicologo) {
+        enviarInvitacionEntrevista(correoDestino, nombreCandidato, cargo, familiaCargo, solicitudId,
+                fechaHora, duracionMinutos, modalidad, notas, esReprogramacion,
+                nombrePsicologo, correoPsicologo, null);
+    }
+
+    /**
+     * Invitación a entrevista. Si {@code meetUrl} viene (evento real creado en Google Calendar),
+     * el correo muestra el enlace Meet y Google envía su propia invitación de Calendar, por lo que
+     * no se adjunta .ics ni el enlace de plantilla (evita eventos duplicados). Si es null, se degrada
+     * al .ics + enlace "Agregar a Google Calendar".
+     */
+    public void enviarInvitacionEntrevista(
+            String correoDestino,
+            String nombreCandidato,
+            String cargo,
+            String familiaCargo,
+            Long solicitudId,
+            LocalDateTime fechaHora,
+            Integer duracionMinutos,
+            String modalidad,
+            String notas,
+            boolean esReprogramacion,
+            String nombrePsicologo,
+            String correoPsicologo,
+            String meetUrl) {
 
         if (!validarConfiguracionYDestino(correoDestino) || fechaHora == null) {
             return;
@@ -96,18 +121,42 @@ public class EmailService {
         DateTimeFormatter fmtFecha = DateTimeFormatter.ofPattern("dd/MM/yyyy");
         DateTimeFormatter fmtHora = DateTimeFormatter.ofPattern("HH:mm");
 
-        String googleCalendarUrl = construirUrlGoogleCalendar(
-                nombreCandidato, cargo, familiaFinal, solicitudId, fechaHora, duracion, modalidadFinal, notas
-        );
+        boolean conMeet = meetUrl != null && !meetUrl.isBlank();
+        List<Map<String, String>> adjuntos = null;
+        String bloqueCalendarioHtml;
 
-        String contenidoIcs = generarContenidoIcs(
-                nombreCandidato, cargo, solicitudId, fechaHora, duracion, modalidadFinal, notas
-        );
-        String icsBase64 = Base64.getEncoder().encodeToString(contenidoIcs.getBytes(StandardCharsets.UTF_8));
+        if (conMeet) {
+            String meetSeguro = escaparHtml(meetUrl.trim());
+            bloqueCalendarioHtml = "<p>La entrevista será por <strong>Google Meet</strong>. Usa este enlace a la hora indicada:</p>"
+                    + "<p style='text-align: center; margin: 24px 0;'>"
+                    + "<a href='" + meetSeguro + "' style='background: #10b981; color: #ffffff; padding: 12px 20px; "
+                    + "text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;'>"
+                    + "Unirse a Google Meet</a></p>"
+                    + "<p style='text-align: center; font-size: 13px; color: #334155;'>" + meetSeguro + "</p>"
+                    + "<p style='font-size: 13px; color: #334155;'>También recibirás la invitación de Google Calendar "
+                    + "en este correo para confirmar tu asistencia.</p>";
+        } else {
+            String googleCalendarUrl = construirUrlGoogleCalendar(
+                    nombreCandidato, cargo, familiaFinal, solicitudId, fechaHora, duracion, modalidadFinal, notas
+            );
 
-        Map<String, String> adjuntoIcs = new HashMap<>();
-        adjuntoIcs.put("filename", "entrevista-aquachile-SOL-" + solicitudId + ".ics");
-        adjuntoIcs.put("content", icsBase64);
+            String contenidoIcs = generarContenidoIcs(
+                    nombreCandidato, cargo, solicitudId, fechaHora, duracion, modalidadFinal, notas
+            );
+            String icsBase64 = Base64.getEncoder().encodeToString(contenidoIcs.getBytes(StandardCharsets.UTF_8));
+
+            Map<String, String> adjuntoIcs = new HashMap<>();
+            adjuntoIcs.put("filename", "entrevista-aquachile-SOL-" + solicitudId + ".ics");
+            adjuntoIcs.put("content", icsBase64);
+            adjuntos = List.of(adjuntoIcs);
+
+            bloqueCalendarioHtml = "<p>Adjuntamos el archivo de calendario (<strong>.ics</strong>) para que puedas agendarlo en Gmail, Outlook o Apple Calendar, "
+                    + "o puedes añadirlo directamente haciendo clic aquí:</p>"
+                    + "<p style='text-align: center; margin: 24px 0;'>"
+                    + "<a href='" + googleCalendarUrl + "' style='background: #10b981; color: #ffffff; padding: 12px 20px; "
+                    + "text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;'>"
+                    + "Agregar a Google Calendar</a></p>";
+        }
 
         String avisoReprogramacionHtml = esReprogramacion
                 ? "<div style='background: #fef3c7; border-left: 4px solid #f59e0b; color: #92400e; "
@@ -163,12 +212,7 @@ public class EmailService {
                 + psicologoHtml
                 + notasHtml
                 + "</div>"
-                + "<p>Adjuntamos el archivo de calendario (<strong>.ics</strong>) para que puedas agendarlo en Gmail, Outlook o Apple Calendar, "
-                + "o puedes añadirlo directamente haciendo clic aquí:</p>"
-                + "<p style='text-align: center; margin: 24px 0;'>"
-                + "<a href='" + googleCalendarUrl + "' style='background: #10b981; color: #ffffff; padding: 12px 20px; "
-                + "text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;'>"
-                + "Agregar a Google Calendar</a></p>"
+                + bloqueCalendarioHtml
                 + "<div style='background: #f1f5f9; border-radius: 8px; padding: 12px 16px; margin-top: 20px; font-size: 13px; color: #334155;'>"
                 + "<strong>¿No puedes asistir o tienes algún percance?</strong><br/>"
                 + "Si necesitas reagendar o tienes problemas de conexión, " + contactoSoporte
@@ -177,7 +221,7 @@ public class EmailService {
                 + "<p style='color: #64748b; font-size: 12px; margin-top: 20px;'>Solicitud #SOL-" + solicitudId + " · Portal de Selección AquaChile.</p>"
                 + "</div></div>";
 
-        enviarCorreoResend(correoDestino, asunto, html, List.of(adjuntoIcs));
+        enviarCorreoResend(correoDestino, asunto, html, adjuntos);
     }
 
     private void enviarCorreoResend(
@@ -296,7 +340,8 @@ public class EmailService {
         return texto.replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
-                .replace("\"", "&quot;");
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
     public void enviarCredencialesNuevoUsuario(
             String correoDestino,

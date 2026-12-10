@@ -7,10 +7,15 @@ import com.duoc.aquachile.dto.SolicitudRequestDTO;
 import com.duoc.aquachile.exception.ConflictException;
 import com.duoc.aquachile.exception.ResourceNotFoundException;
 import com.duoc.aquachile.model.*;
+import com.duoc.aquachile.repository.ReservaRepository;
 import com.duoc.aquachile.repository.SolicitudRepository;
 import com.duoc.aquachile.repository.UsuarioRepository;
 import com.duoc.aquachile.service.integration.AiService;
 import com.duoc.aquachile.service.integration.EmailService;
+import com.duoc.aquachile.service.integration.GoogleCalendarService;
+import com.duoc.aquachile.service.integration.GoogleCalendarService.CalendarException;
+import com.duoc.aquachile.service.integration.GoogleCalendarService.DatosEvento;
+import com.duoc.aquachile.service.integration.GoogleCalendarService.EventoCalendar;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -24,6 +29,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -34,6 +41,8 @@ class SolicitudServiceTest {
     @Mock private UsuarioRepository usuarioRepository;
     @Mock private AiService aiService;
     @Mock private EmailService emailService;
+    @Mock private ReservaRepository reservaRepository;
+    @Mock private GoogleCalendarService googleCalendarService;
 
     @InjectMocks
     private SolicitudService solicitudService;
@@ -106,10 +115,117 @@ class SolicitudServiceTest {
 
         when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
         when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
 
         SolicitudEvaluacion res = solicitudService.agendarEntrevista(10L, dto);
         assertEquals(EstadoSolicitud.EN_PROCESO, res.getEstado());
         assertEquals(60, res.getDuracionEntrevistaMinutos());
+    }
+
+    private SolicitudEvaluacion solicitudParaEntrevista() {
+        Candidato c = new Candidato();
+        c.setCorreo("ana@test.cl");
+        c.setNombre("Ana");
+        Usuario psicologo = new Usuario();
+        psicologo.setNombre("Psicologo");
+        psicologo.setCorreo("psicologo@aquachile.cl");
+
+        SolicitudEvaluacion sol = new SolicitudEvaluacion();
+        sol.setId(10L);
+        sol.setCandidato(c);
+        sol.setResponsable(psicologo);
+        sol.setCargo("Analista");
+        sol.setFamiliaCargo("TI");
+        sol.setEstado(EstadoSolicitud.PENDIENTE);
+        return sol;
+    }
+
+    private EntrevistaRequestDTO entrevistaDto() {
+        EntrevistaRequestDTO dto = new EntrevistaRequestDTO();
+        dto.setFechaHora(LocalDateTime.of(2026, 12, 15, 10, 0));
+        dto.setNotas("Traer carnet");
+        return dto;
+    }
+
+    @Test
+    void agendarEntrevista_CreaEventoGoogleConMeet() {
+        SolicitudEvaluacion sol = solicitudParaEntrevista();
+        when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservaRepository.findBySolicitudId(10L)).thenReturn(Optional.empty());
+        when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(googleCalendarService.estaConfigurado()).thenReturn(true);
+        when(googleCalendarService.crearEvento(any(DatosEvento.class)))
+                .thenReturn(new EventoCalendar("evt-1", "https://meet.google.com/abc-defg-hij"));
+
+        SolicitudEvaluacion res = solicitudService.agendarEntrevista(10L, entrevistaDto());
+
+        Reserva reserva = res.getReserva();
+        assertEquals("evt-1", reserva.getEventoGoogleId());
+        assertEquals("https://meet.google.com/abc-defg-hij", reserva.getUrlMeet());
+        assertEquals(EstadoReserva.AGENDADA, reserva.getEstado());
+        assertEquals(45, reserva.getDuracionMinutos());
+        verify(googleCalendarService).crearEvento(argThat(d ->
+                d.invitados().containsAll(List.of("ana@test.cl", "psicologo@aquachile.cl"))
+                        && d.descripcion().contains("Traer carnet")));
+        verify(googleCalendarService, never()).actualizarEvento(any(), any());
+    }
+
+    @Test
+    void agendarEntrevista_ReprogramarActualizaMismoEvento() {
+        SolicitudEvaluacion sol = solicitudParaEntrevista();
+        sol.setFechaEntrevista(LocalDateTime.of(2026, 12, 14, 9, 0));
+        Reserva existente = new Reserva();
+        existente.setId(3L);
+        existente.setEventoGoogleId("evt-1");
+        existente.setUrlMeet("https://meet.google.com/abc-defg-hij");
+
+        when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservaRepository.findBySolicitudId(10L)).thenReturn(Optional.of(existente));
+        when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(googleCalendarService.estaConfigurado()).thenReturn(true);
+        when(googleCalendarService.actualizarEvento(eq("evt-1"), any(DatosEvento.class)))
+                .thenReturn(new EventoCalendar("evt-1", null));
+
+        SolicitudEvaluacion res = solicitudService.agendarEntrevista(10L, entrevistaDto());
+
+        assertSame(existente, res.getReserva());
+        assertEquals(EstadoReserva.REPROGRAMADA, existente.getEstado());
+        assertEquals("https://meet.google.com/abc-defg-hij", existente.getUrlMeet());
+        assertEquals(LocalDateTime.of(2026, 12, 15, 10, 0), existente.getFechaEntrevista());
+        verify(googleCalendarService, never()).crearEvento(any());
+    }
+
+    @Test
+    void agendarEntrevista_FalloGoogleNoRompeYRegistraError() {
+        SolicitudEvaluacion sol = solicitudParaEntrevista();
+        when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(googleCalendarService.estaConfigurado()).thenReturn(true);
+        when(googleCalendarService.crearEvento(any(DatosEvento.class)))
+                .thenThrow(new CalendarException("401 invalid_grant"));
+
+        SolicitudEvaluacion res = solicitudService.agendarEntrevista(10L, entrevistaDto());
+
+        assertEquals(EstadoReserva.ERROR_CALENDAR, res.getReserva().getEstado());
+        assertNull(res.getReserva().getUrlMeet());
+        assertNull(res.getReserva().getEventoGoogleId());
+    }
+
+    @Test
+    void agendarEntrevista_SinCredencialesQuedaEnErrorCalendar() {
+        SolicitudEvaluacion sol = solicitudParaEntrevista();
+        when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(googleCalendarService.estaConfigurado()).thenReturn(false);
+
+        SolicitudEvaluacion res = solicitudService.agendarEntrevista(10L, entrevistaDto());
+
+        assertEquals(EstadoReserva.ERROR_CALENDAR, res.getReserva().getEstado());
+        verify(googleCalendarService, never()).crearEvento(any());
     }
 
     @Test

@@ -21,7 +21,13 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-
+import com.duoc.aquachile.model.EstadoReserva;
+import com.duoc.aquachile.model.Reserva;
+import com.duoc.aquachile.repository.ReservaRepository;
+import com.duoc.aquachile.service.integration.GoogleCalendarService;
+import com.duoc.aquachile.service.integration.GoogleCalendarService.DatosEvento;
+import com.duoc.aquachile.service.integration.GoogleCalendarService.EventoCalendar;
+import java.util.ArrayList;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -35,6 +41,8 @@ public class SolicitudService {
     private final UsuarioRepository usuarioRepository;
     private final AiService aiService;
     private final EmailService emailService;
+    private final ReservaRepository reservaRepository;
+    private final GoogleCalendarService googleCalendarService;
 
     public SolicitudService(
             SolicitudRepository solicitudRepository,
@@ -42,13 +50,17 @@ public class SolicitudService {
             CandidatoRepository candidatoRepository,
             UsuarioRepository usuarioRepository,
             AiService aiService,
-            EmailService emailService) {
+            EmailService emailService,
+            ReservaRepository reservaRepository,
+            GoogleCalendarService googleCalendarService) {
         this.solicitudRepository = solicitudRepository;
         this.candidatoService = candidatoService;
         this.candidatoRepository = candidatoRepository;
         this.usuarioRepository = usuarioRepository;
         this.aiService = aiService;
         this.emailService = emailService;
+        this.reservaRepository = reservaRepository;
+        this.googleCalendarService = googleCalendarService;
     }
 
     @Transactional
@@ -81,6 +93,9 @@ public class SolicitudService {
         }
 
         solicitud = solicitudRepository.save(solicitud);
+        Reserva reserva = sincronizarReservaCalendar(solicitud);
+        solicitud.setReserva(reserva);
+        String meetUrl = reserva.getUrlMeet();
 
         if (solicitud.getCandidato() != null
                 && solicitud.getCandidato().getCorreo() != null
@@ -101,7 +116,7 @@ public class SolicitudService {
                     emailService.enviarInvitacionEntrevista(
                             correo, nombre, cargo, familia, solicitudId,
                             fechaHora, duracion, modalidad, notas,
-                            esReprogramacion, nombrePsicologo, correoPsicologo
+                            esReprogramacion, nombrePsicologo, correoPsicologo, meetUrl
                     )
             );
         }
@@ -116,7 +131,62 @@ public class SolicitudService {
 
         return solicitud;
     }
+    /**
+     * Crea (o, si ya existe, actualiza) el evento de Google Calendar con sala Meet y lo persiste en `reserva`.
+     * Si Google falla o no está configurado, no se interrumpe el agendamiento: la reserva queda en
+     * ERROR_CALENDAR (conservando el evento/Meet previo si existía) y el correo sale solo con el .ics.
+     */
+    private Reserva sincronizarReservaCalendar(SolicitudEvaluacion solicitud) {
+        Reserva reserva = reservaRepository.findBySolicitudId(solicitud.getId()).orElseGet(Reserva::new);
+        boolean eventoExistente = reserva.getEventoGoogleId() != null && !reserva.getEventoGoogleId().isBlank();
 
+        reserva.setSolicitud(solicitud);
+        reserva.setFechaEntrevista(solicitud.getFechaEntrevista());
+        reserva.setDuracionMinutos(solicitud.getDuracionEntrevistaMinutos());
+
+        try {
+            if (!googleCalendarService.estaConfigurado()) {
+                throw new GoogleCalendarService.CalendarException("Credenciales OAuth de Google Calendar no configuradas");
+            }
+            DatosEvento datos = construirDatosEvento(solicitud);
+            EventoCalendar evento = eventoExistente
+                    ? googleCalendarService.actualizarEvento(reserva.getEventoGoogleId(), datos)
+                    : googleCalendarService.crearEvento(datos);
+
+            reserva.setEventoGoogleId(evento.eventoId());
+            if (evento.meetUrl() != null && !evento.meetUrl().isBlank()) {
+                reserva.setUrlMeet(evento.meetUrl());
+            }
+            reserva.setEstado(eventoExistente ? EstadoReserva.REPROGRAMADA : EstadoReserva.AGENDADA);
+        } catch (RuntimeException ex) {
+            System.err.println("Google Calendar no disponible para SOL-" + solicitud.getId()
+                    + ": " + ex.getMessage() + ". Se envía solo el archivo .ics.");
+            reserva.setEstado(EstadoReserva.ERROR_CALENDAR);
+        }
+        return reservaRepository.save(reserva);
+    }
+
+    private DatosEvento construirDatosEvento(SolicitudEvaluacion solicitud) {
+        String nombre = solicitud.getCandidato() != null ? solicitud.getCandidato().getNombre() : "Candidato";
+        List<String> invitados = new ArrayList<>();
+        if (solicitud.getCandidato() != null && solicitud.getCandidato().getCorreo() != null) {
+            invitados.add(solicitud.getCandidato().getCorreo());
+        }
+        if (solicitud.getResponsable() != null && solicitud.getResponsable().getCorreo() != null) {
+            invitados.add(solicitud.getResponsable().getCorreo());
+        }
+        String descripcion = "Entrevista psicolaboral AquaChile"
+                + "\nCandidato: " + nombre
+                + "\nCargo: " + solicitud.getCargo() + " (" + solicitud.getFamiliaCargo() + ")"
+                + "\nSolicitud: #SOL-" + solicitud.getId()
+                + (solicitud.getNotasEntrevista() != null && !solicitud.getNotasEntrevista().isBlank()
+                ? "\nNotas: " + solicitud.getNotasEntrevista() : "");
+        int duracion = solicitud.getDuracionEntrevistaMinutos() != null ? solicitud.getDuracionEntrevistaMinutos() : 45;
+
+        return new DatosEvento(
+                "Entrevista Psicolaboral AquaChile — " + nombre + " (" + solicitud.getCargo() + ")",
+                descripcion, solicitud.getFechaEntrevista(), duracion, invitados);
+    }
     @Transactional
     public SolicitudEvaluacion crearSolicitud(@Valid CandidatoRequestDTO dto) {
         Candidato candidato = candidatoService.crearCandidato(dto, dto.getUrlCv());
