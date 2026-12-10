@@ -1,5 +1,6 @@
 package com.duoc.aquachile.config;
 
+import com.duoc.aquachile.model.EstadoOferta;
 import com.duoc.aquachile.model.Oferta;
 import com.duoc.aquachile.model.RolUsuario;
 import com.duoc.aquachile.model.Usuario;
@@ -221,7 +222,7 @@ public class DataInitializer {
         o.setRequisitos(requisitos);
         o.setBeneficios(beneficios);
         o.setRangoSalarial(rangoSalarial);
-        o.setEstadoActivo(true);
+        o.setEstado(EstadoOferta.PUBLICADA);
         return o;
     }
 }

@@ -2,6 +2,7 @@ package com.duoc.aquachile.service;
 
 import com.duoc.aquachile.dto.EvaluacionRequestDTO;
 import com.duoc.aquachile.exception.ConflictException;
+import com.duoc.aquachile.model.EstadoOferta;
 import com.duoc.aquachile.model.Candidato;
 import com.duoc.aquachile.model.TipoEventoBitacora;
 import com.duoc.aquachile.model.EstadoSolicitud;
@@ -45,7 +46,7 @@ class EvaluacionServiceTest {
 
         Oferta oferta = new Oferta();
         oferta.setCuposDisponibles(1);
-        oferta.setEstadoActivo(true);
+        oferta.setEstado(EstadoOferta.PUBLICADA);
 
         EvaluacionRequestDTO dto = new EvaluacionRequestDTO();
         dto.setSolicitudId(10L);
@@ -54,7 +55,7 @@ class EvaluacionServiceTest {
 
         when(solicitudService.obtenerPorId(10L)).thenReturn(solicitud);
         when(evaluacionRepository.save(any(Evaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(ofertaRepository.findFirstByTituloCargoIgnoreCaseAndEstadoActivoTrue("Buzo Comercial"))
+        when(ofertaRepository.findFirstByTituloCargoIgnoreCaseAndEstado("Buzo Comercial", EstadoOferta.PUBLICADA))
                 .thenReturn(Optional.of(oferta));
 
         Evaluacion res = evaluacionService.registrarEvaluacion(dto);
@@ -62,7 +63,7 @@ class EvaluacionServiceTest {
         assertEquals("Apto", res.getResultadoGeneral());
         assertEquals(EstadoSolicitud.FINALIZADA, solicitud.getEstado());
         assertEquals(0, oferta.getCuposDisponibles());
-        assertFalse(oferta.getEstadoActivo());
+        assertEquals(EstadoOferta.CERRADA, oferta.getEstado());
         verify(ofertaRepository).save(oferta);
     }
 

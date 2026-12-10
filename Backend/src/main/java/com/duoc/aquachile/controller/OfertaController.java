@@ -1,6 +1,7 @@
 package com.duoc.aquachile.controller;
 
 import com.duoc.aquachile.dto.OfertaRequestDTO;
+import com.duoc.aquachile.model.EstadoOferta;
 import com.duoc.aquachile.model.Oferta;
 import com.duoc.aquachile.service.OfertaService;
 import jakarta.validation.Valid;
@@ -26,9 +27,10 @@ public class OfertaController {
     // ==========================================
 
     // Amador debe llamar a: GET /api/ofertas/public
+    // Solo ofertas PUBLICADAS con cupos > 0 (los borradores y las cerradas nunca salen aquí)
     @GetMapping("/public")
     public ResponseEntity<List<Oferta>> listarActivasPublicas() {
-        return ResponseEntity.ok(ofertaService.obtenerActivas());
+        return ResponseEntity.ok(ofertaService.obtenerPublicadas());
     }
 
     // ==========================================
@@ -55,9 +57,17 @@ public class OfertaController {
 
     @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/{id}/estado")
-    public ResponseEntity<Oferta> cambiarEstado(@PathVariable Long id, @RequestParam boolean activo) {
-        // Ejemplo llamada: PATCH /api/ofertas/1/estado?activo=false
-        return ResponseEntity.ok(ofertaService.cambiarEstado(id, activo));
+    public ResponseEntity<Oferta> cambiarEstado(
+            @PathVariable Long id,
+            @RequestParam(required = false) EstadoOferta estado,
+            @RequestParam(required = false) Boolean activo) {
+        // Nuevo:  PATCH /api/ofertas/1/estado?estado=BORRADOR | PUBLICADA | CERRADA
+        // Antiguo (front actual, se mantiene por compatibilidad): ?activo=true -> PUBLICADA, ?activo=false -> CERRADA
+        EstadoOferta destino = estado;
+        if (destino == null && activo != null) {
+            destino = activo ? EstadoOferta.PUBLICADA : EstadoOferta.CERRADA;
+        }
+        return ResponseEntity.ok(ofertaService.cambiarEstado(id, destino));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
