@@ -92,7 +92,10 @@ public class SolicitudController {
         Map<String, Object> respuesta = new HashMap<>();
         respuesta.put("mensaje", "Entrevista agendada correctamente");
         respuesta.put("googleCalendarUrl", googleCalendarUrl);
-        respuesta.put("solicitud", mapearAResponse(actualizada));
+        SolicitudResponseDTO solicitudDto = mapearAResponse(actualizada);
+        respuesta.put("meetUrl", solicitudDto.getMeetUrl());
+        respuesta.put("estadoReserva", solicitudDto.getEstadoReserva());
+        respuesta.put("solicitud", solicitudDto);
 
         return ResponseEntity.ok(respuesta);
     }
@@ -176,7 +179,11 @@ public class SolicitudController {
         dto.setDuracionEntrevistaMinutos(entidad.getDuracionEntrevistaMinutos());
         dto.setModalidadEntrevista(entidad.getModalidadEntrevista());
         dto.setNotasEntrevista(entidad.getNotasEntrevista());
-
+        if (entidad.getReserva() != null) {
+            dto.setMeetUrl(entidad.getReserva().getUrlMeet());
+            dto.setEstadoReserva(entidad.getReserva().getEstado() != null
+                    ? entidad.getReserva().getEstado().name() : null);
+        }
         return dto;
     }
 }

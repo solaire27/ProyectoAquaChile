@@ -61,4 +61,7 @@ public class SolicitudEvaluacion {
 
     @Column(name = "notas_entrevista", length = 500)
     private String notasEntrevista;
+
+    @OneToOne(mappedBy = "solicitud", cascade = CascadeType.REMOVE)
+    private Reserva reserva;
 }

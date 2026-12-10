@@ -3,6 +3,7 @@ package com.duoc.aquachile.service.integration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpEntity;
@@ -13,7 +14,9 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -76,6 +79,28 @@ class EmailServiceTest {
         );
 
         verify(restTemplate, times(2)).postForEntity(anyString(), any(HttpEntity.class), eq(String.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void enviarInvitacionEntrevista_ConMeet_IncluyeEnlaceYSinIcs() {
+        when(restTemplate.postForEntity(anyString(), any(HttpEntity.class), eq(String.class)))
+                .thenReturn(new ResponseEntity<>("{\"id\":\"msg_3\"}", HttpStatus.OK));
+
+        emailService.enviarInvitacionEntrevista(
+                "candidato@test.cl", "Carlos Ruiz", "Analista", "TI", 20L,
+                LocalDateTime.of(2026, 12, 10, 10, 30), 45, null, null,
+                false, "Dra. Ana", "ana@aquachile.cl", "https://meet.google.com/abc-defg-hij"
+        );
+
+        ArgumentCaptor<HttpEntity> captor = ArgumentCaptor.forClass(HttpEntity.class);
+        verify(restTemplate).postForEntity(anyString(), captor.capture(), eq(String.class));
+        Map<String, Object> body = (Map<String, Object>) captor.getValue().getBody();
+        String html = (String) body.get("html");
+        assertTrue(html.contains("https://meet.google.com/abc-defg-hij"));
+        assertTrue(html.contains("Unirse a Google Meet"));
+        assertFalse(html.contains("Agregar a Google Calendar"));
+        assertFalse(body.containsKey("attachments"));
     }
 
     @Test

@@ -33,4 +33,7 @@ public class SolicitudResponseDTO {
     private Integer duracionEntrevistaMinutos;
     private String modalidadEntrevista;
     private String notasEntrevista;
+    // --- Reserva en Google Calendar ---
+    private String meetUrl;
+    private String estadoReserva;
 }
