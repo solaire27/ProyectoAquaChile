@@ -23,13 +23,56 @@ CREATE TABLE IF NOT EXISTS envio_correo (
     fecha_envio TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
-CREATE TABLE IF NOT EXISTS historial_estado (
-                                                id BIGSERIAL PRIMARY KEY,
-                                                solicitud_id BIGINT NOT NULL REFERENCES solicitud_evaluacion(id) ON DELETE CASCADE,
+-- 1. OFERTAS: reemplazar columna booleana ('activa' / 'activo') por 'estado'
+ALTER TABLE ofertas
+    ADD COLUMN IF NOT EXISTS estado VARCHAR(20) NOT NULL DEFAULT 'BORRADOR';
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ofertas' AND column_name = 'activa'
+  ) THEN
+    EXECUTE 'UPDATE ofertas SET estado = CASE WHEN activa = TRUE THEN ''PUBLICADA'' ELSE ''CERRADA'' END';
+EXECUTE 'ALTER TABLE ofertas DROP COLUMN activa';
+ELSIF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'ofertas' AND column_name = 'activo'
+  ) THEN
+    EXECUTE 'UPDATE ofertas SET estado = CASE WHEN activo = TRUE THEN ''PUBLICADA'' ELSE ''CERRADA'' END';
+EXECUTE 'ALTER TABLE ofertas DROP COLUMN activo';
+END IF;
+END $$;
+
+ALTER TABLE ofertas DROP CONSTRAINT IF EXISTS chk_ofertas_estado;
+ALTER TABLE ofertas
+    ADD CONSTRAINT chk_ofertas_estado
+        CHECK (estado IN ('BORRADOR', 'PUBLICADA', 'CERRADA'));
+
+-- 2. BITÁCORA: reemplazar historial_estado por bitacora_solicitud
+DROP TABLE IF EXISTS historial_estado;
+
+CREATE TABLE IF NOT EXISTS bitacora_solicitud (
+                                                  id BIGSERIAL PRIMARY KEY,
+                                                  solicitud_id BIGINT NOT NULL REFERENCES solicitud_evaluacion(id) ON DELETE CASCADE,
+    usuario_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
+    tipo_evento VARCHAR(30) NOT NULL CHECK (tipo_evento IN ('CAMBIO_ESTADO', 'ASIGNACION', 'AGENDAMIENTO', 'CIERRE')),
     estado_anterior VARCHAR(50),
-    estado_nuevo VARCHAR(50) NOT NULL,
-    fecha_cambio TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    responsable_id BIGINT REFERENCES usuarios(id) ON DELETE SET NULL,
-    responsable_correo VARCHAR(150),
-    observacion TEXT
+    estado_nuevo VARCHAR(50),
+    observacion TEXT,
+    fecha_registro TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+CREATE INDEX IF NOT EXISTS idx_bitacora_solicitud_id ON bitacora_solicitud(solicitud_id);
+CREATE INDEX IF NOT EXISTS idx_bitacora_usuario_id ON bitacora_solicitud(usuario_id);
+
+-- 3. CARPETA: mover columnas desde candidatos hacia solicitud_evaluacion
+ALTER TABLE candidatos
+DROP COLUMN IF EXISTS url_informe,
+  DROP COLUMN IF EXISTS url_anotaciones,
+  DROP COLUMN IF EXISTS autorizacion_transcripcion;
+
+ALTER TABLE solicitud_evaluacion
+    ADD COLUMN IF NOT EXISTS url_informe VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS url_anotaciones VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS autorizacion_transcripcion BOOLEAN NOT NULL DEFAULT FALSE;
