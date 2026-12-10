@@ -1,5 +1,9 @@
 package com.duoc.aquachile.service.integration;
 
+import com.duoc.aquachile.model.EnvioCorreo;
+import com.duoc.aquachile.model.ResultadoEnvio;
+import com.duoc.aquachile.model.TipoCorreo;
+import com.duoc.aquachile.repository.EnvioCorreoRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -32,13 +36,20 @@ public class EmailService {
     @Value("${resend.from.email:AquaChile Selección <onboarding@resend.dev>}")
     private String fromEmail;
 
-    private final RestTemplate restTemplate;
+    // Solo para demo con el remitente de prueba de Resend (que solo entrega al dueño de la cuenta):
+    // si se define, los correos internos (@aquachile.cl, ficticios) se desvían a esta dirección.
+    @Value("${resend.redireccion.internos:}")
+    private String redireccionInternos;
 
-    public EmailService() {
+    private final RestTemplate restTemplate;
+    private final EnvioCorreoRepository envioCorreoRepository;
+
+    public EmailService(EnvioCorreoRepository envioCorreoRepository) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(10000);
         factory.setReadTimeout(30000);
         this.restTemplate = new RestTemplate(factory);
+        this.envioCorreoRepository = envioCorreoRepository;
     }
 
     public void enviarConfirmacionPostulacion(
@@ -47,11 +58,11 @@ public class EmailService {
             String cargo,
             Long solicitudId) {
 
-        if (!validarConfiguracionYDestino(correoDestino)) {
+        String asunto = "Confirmación de postulación — " + cargo + " (#SOL-" + solicitudId + ")";
+        if (!validarConfiguracionYDestino(correoDestino, asunto, TipoCorreo.CONFIRMACION_POSTULACION, solicitudId)) {
             return;
         }
 
-        String asunto = "Confirmación de postulación — " + cargo + " (#SOL-" + solicitudId + ")";
         String html = "<div style='font-family: Segoe UI, Arial, sans-serif; color: #0f172a; max-width: 600px; margin: 0 auto;'>"
                 + "<div style='background: #0284c7; color: #ffffff; padding: 20px 24px; border-radius: 10px 10px 0 0;'>"
                 + "<h2 style='margin: 0;'>AquaChile — Reclutamiento y Selección</h2>"
@@ -68,7 +79,7 @@ public class EmailService {
                 + "<p style='color: #64748b; font-size: 12px; margin-top: 24px;'>Mensaje automático del Portal de Selección AquaChile.</p>"
                 + "</div></div>";
 
-        enviarCorreoResend(correoDestino, asunto, html, null);
+        enviarCorreoResend(correoDestino, asunto, html, null, TipoCorreo.CONFIRMACION_POSTULACION, solicitudId);
     }
 
     public void enviarInvitacionEntrevista(
@@ -110,7 +121,12 @@ public class EmailService {
             String correoPsicologo,
             String meetUrl) {
 
-        if (!validarConfiguracionYDestino(correoDestino) || fechaHora == null) {
+        TipoCorreo tipo = esReprogramacion ? TipoCorreo.REPROGRAMACION_ENTREVISTA : TipoCorreo.INVITACION_ENTREVISTA;
+        String asunto = esReprogramacion
+                ? "Reprogramación de Entrevista Psicolaboral — " + cargo + " (AquaChile)"
+                : "Invitación a Entrevista Psicolaboral — " + cargo + " (AquaChile)";
+
+        if (fechaHora == null || !validarConfiguracionYDestino(correoDestino, asunto, tipo, solicitudId)) {
             return;
         }
 
@@ -185,10 +201,6 @@ public class EmailService {
                   + "</strong> o a <strong>contacto@aquachile.com</strong>"
                 : "escríbenos a <strong>contacto@aquachile.com</strong>";
 
-        String asunto = esReprogramacion
-                ? "Reprogramación de Entrevista Psicolaboral — " + cargo + " (AquaChile)"
-                : "Invitación a Entrevista Psicolaboral — " + cargo + " (AquaChile)";
-
         String tituloHeader = esReprogramacion
                 ? "Entrevista Reprogramada — AquaChile"
                 : "Invitación a Entrevista — AquaChile";
@@ -221,14 +233,24 @@ public class EmailService {
                 + "<p style='color: #64748b; font-size: 12px; margin-top: 20px;'>Solicitud #SOL-" + solicitudId + " · Portal de Selección AquaChile.</p>"
                 + "</div></div>";
 
-        enviarCorreoResend(correoDestino, asunto, html, adjuntos);
+        enviarCorreoResend(correoDestino, asunto, html, adjuntos, tipo, solicitudId);
     }
 
+    /**
+     * Envía por Resend y SIEMPRE deja registro en `envio_correo` (ENVIADO o ERROR).
+     * Nunca lanza excepción: un correo fallido no debe romper la operación del negocio.
+     */
     private void enviarCorreoResend(
             String correoDestino,
             String asunto,
             String html,
-            List<Map<String, String>> attachments) {
+            List<Map<String, String>> attachments,
+            TipoCorreo tipo,
+            Long solicitudId) {
+        String destino = resolverDestino(correoDestino);
+        String asuntoFinal = destino.equalsIgnoreCase(correoDestino.trim())
+                ? asunto
+                : "[Demo: para " + correoDestino.trim() + "] " + asunto;
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
@@ -236,8 +258,8 @@ public class EmailService {
 
             Map<String, Object> body = new HashMap<>();
             body.put("from", fromEmail);
-            body.put("to", List.of(correoDestino.trim()));
-            body.put("subject", asunto);
+            body.put("to", List.of(destino));
+            body.put("subject", asuntoFinal);
             body.put("html", html);
             if (attachments != null && !attachments.isEmpty()) {
                 body.put("attachments", attachments);
@@ -246,25 +268,65 @@ public class EmailService {
             HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
             ResponseEntity<String> response = restTemplate.postForEntity(RESEND_API_URL, request, String.class);
 
-            System.out.println("Correo enviado vía Resend a " + correoDestino + " (HTTP " + response.getStatusCode().value() + ")");
+            System.out.println("Correo enviado vía Resend a " + destino + " (HTTP " + response.getStatusCode().value() + ")");
+            registrarEnvio(solicitudId, destino, tipo, asuntoFinal, ResultadoEnvio.ENVIADO, null);
         } catch (HttpStatusCodeException ex) {
-            System.err.println("Error HTTP de Resend al enviar a " + correoDestino + ": "
-                    + ex.getStatusCode() + " - " + ex.getResponseBodyAsString());
+            String detalle = "HTTP " + ex.getStatusCode().value() + " - " + ex.getResponseBodyAsString();
+            System.err.println("Error HTTP de Resend al enviar a " + destino + ": " + detalle);
+            registrarEnvio(solicitudId, destino, tipo, asuntoFinal, ResultadoEnvio.ERROR, detalle);
         } catch (Exception ex) {
-            System.err.println("Error inesperado enviando correo vía Resend a " + correoDestino + ": " + ex.getMessage());
+            System.err.println("Error inesperado enviando correo vía Resend a " + destino + ": " + ex.getMessage());
+            registrarEnvio(solicitudId, destino, tipo, asuntoFinal, ResultadoEnvio.ERROR, ex.getMessage());
         }
     }
 
-    private boolean validarConfiguracionYDestino(String correoDestino) {
-        if (resendApiKey == null || resendApiKey.isBlank()) {
-            System.err.println("Advertencia: RESEND_API_KEY no configurada. Se omite el envío de correo a " + correoDestino);
-            return false;
+    /** Desvía correos @aquachile.cl (cuentas ficticias) a RESEND_REDIRECCION_INTERNOS si está definida. */
+    private String resolverDestino(String correoDestino) {
+        String limpio = correoDestino.trim();
+        if (redireccionInternos != null && !redireccionInternos.isBlank()
+                && limpio.toLowerCase().endsWith("@aquachile.cl")) {
+            return redireccionInternos.trim();
         }
+        return limpio;
+    }
+
+    /**
+     * Si falta la API key o el destinatario, no se llama a Resend.
+     * Sin API key se registra OMITIDO (estado real, no se simula un envío).
+     */
+    private boolean validarConfiguracionYDestino(String correoDestino, String asunto, TipoCorreo tipo, Long solicitudId) {
         if (correoDestino == null || correoDestino.isBlank()) {
             System.err.println("Advertencia: Destinatario sin correo electrónico. Se omite envío.");
             return false;
         }
+        if (resendApiKey == null || resendApiKey.isBlank()) {
+            System.err.println("Advertencia: RESEND_API_KEY no configurada. Se omite el envío de correo a " + correoDestino);
+            registrarEnvio(solicitudId, correoDestino, tipo, asunto, ResultadoEnvio.OMITIDO, "RESEND_API_KEY no configurada");
+            return false;
+        }
         return true;
+    }
+
+    /** Guarda el log. Solo metadatos: nunca el HTML (puede traer una contraseña temporal) ni claves. */
+    private void registrarEnvio(Long solicitudId, String destinatario, TipoCorreo tipo, String asunto,
+                                ResultadoEnvio resultado, String mensajeError) {
+        try {
+            EnvioCorreo log = new EnvioCorreo();
+            log.setSolicitudId(solicitudId);
+            log.setDestinatario(recortar(destinatario.trim(), 150));
+            log.setTipoEvento(tipo);
+            log.setAsunto(recortar(asunto, 255));
+            log.setResultado(resultado);
+            log.setMensajeError(recortar(mensajeError, 1000));
+            envioCorreoRepository.save(log);
+        } catch (Exception ex) {
+            System.err.println("No se pudo registrar el envío en envio_correo: " + ex.getMessage());
+        }
+    }
+
+    private String recortar(String texto, int max) {
+        if (texto == null) return null;
+        return texto.length() > max ? texto.substring(0, max) : texto;
     }
 
     private String generarContenidoIcs(
@@ -350,11 +412,11 @@ public class EmailService {
             String passwordPlano,
             String rol) {
 
-        if (!validarConfiguracionYDestino(correoDestino)) {
+        String asunto = "Credenciales de acceso — Portal de Selección AquaChile";
+        if (!validarConfiguracionYDestino(correoDestino, asunto, TipoCorreo.CREDENCIALES_USUARIO, null)) {
             return;
         }
 
-        String asunto = "Credenciales de acceso — Portal de Selección AquaChile";
         String html = "<div style='font-family: Segoe UI, Arial, sans-serif; color: #0f172a; max-width: 600px; margin: 0 auto;'>"
                 + "<div style='background: #0284c7; color: #ffffff; padding: 20px 24px; border-radius: 10px 10px 0 0;'>"
                 + "<h2 style='margin: 0;'>Bienvenido/a al Portal de Selección — AquaChile</h2>"
@@ -372,6 +434,148 @@ public class EmailService {
                 + "</p>"
                 + "</div></div>";
 
-        enviarCorreoResend(correoDestino, asunto, html, null);
+        enviarCorreoResend(correoDestino, asunto, html, null, TipoCorreo.CREDENCIALES_USUARIO, null);
+    }
+
+    // =====================================================================
+    // Correos EFT-E08: aviso al analista, asignación, cambio de etapa y cierre
+    // =====================================================================
+
+    /** Aviso interno: llegó una nueva postulación desde el portal público. */
+    public void enviarAvisoNuevaPostulacion(
+            String correoAnalista,
+            String nombreAnalista,
+            String nombreCandidato,
+            String cargo,
+            Long solicitudId) {
+
+        String asunto = "Nueva postulación recibida — " + cargo + " (#SOL-" + solicitudId + ")";
+        if (!validarConfiguracionYDestino(correoAnalista, asunto, TipoCorreo.AVISO_NUEVA_POSTULACION, solicitudId)) {
+            return;
+        }
+
+        String cuerpo = "<p>Hola <strong>" + escaparHtml(nombreAnalista) + "</strong>,</p>"
+                + "<p>Ingresó una nueva postulación desde el portal público y quedó en la bandeja de entrada.</p>"
+                + cajaDatos("<strong>Postulante:</strong> " + escaparHtml(nombreCandidato) + "<br/>"
+                + "<strong>Cargo:</strong> " + escaparHtml(cargo) + "<br/>"
+                + "<strong>Código:</strong> #SOL-" + solicitudId + "<br/>"
+                + "<strong>Estado:</strong> Nueva postulación")
+                + "<p>Ingresa al Portal de Selección para revisarla y asignar un evaluador.</p>";
+
+        enviarCorreoResend(correoAnalista, asunto, plantilla("Nueva postulación — AquaChile", cuerpo),
+                null, TipoCorreo.AVISO_NUEVA_POSTULACION, solicitudId);
+    }
+
+    /** Aviso al psicólogo/a: se le asignó una solicitud. */
+    public void enviarAsignacionEvaluador(
+            String correoEvaluador,
+            String nombreEvaluador,
+            String nombreCandidato,
+            String cargo,
+            Long solicitudId) {
+
+        String asunto = "Se te asignó una evaluación — " + cargo + " (#SOL-" + solicitudId + ")";
+        if (!validarConfiguracionYDestino(correoEvaluador, asunto, TipoCorreo.ASIGNACION_EVALUADOR, solicitudId)) {
+            return;
+        }
+
+        String cuerpo = "<p>Hola <strong>" + escaparHtml(nombreEvaluador) + "</strong>,</p>"
+                + "<p>Se te asignó como responsable de la siguiente evaluación psicolaboral:</p>"
+                + cajaDatos("<strong>Postulante:</strong> " + escaparHtml(nombreCandidato) + "<br/>"
+                + "<strong>Cargo:</strong> " + escaparHtml(cargo) + "<br/>"
+                + "<strong>Código:</strong> #SOL-" + solicitudId)
+                + "<p>Revisa el CV y agenda la entrevista desde tu tablero en el Portal de Selección.</p>";
+
+        enviarCorreoResend(correoEvaluador, asunto, plantilla("Nueva asignación — AquaChile", cuerpo),
+                null, TipoCorreo.ASIGNACION_EVALUADOR, solicitudId);
+    }
+
+    /** Aviso al postulante: su proceso avanzó de etapa. No incluye notas internas ni resultados. */
+    public void enviarCambioEtapa(
+            String correoDestino,
+            String nombreCandidato,
+            String cargo,
+            Long solicitudId,
+            String etapaNueva) {
+
+        String asunto = "Tu postulación avanzó de etapa — " + cargo + " (#SOL-" + solicitudId + ")";
+        if (!validarConfiguracionYDestino(correoDestino, asunto, TipoCorreo.CAMBIO_ETAPA, solicitudId)) {
+            return;
+        }
+
+        String cuerpo = "<p>Hola <strong>" + escaparHtml(nombreCandidato) + "</strong>,</p>"
+                + "<p>Te informamos que tu postulación al cargo de <strong>" + escaparHtml(cargo)
+                + "</strong> cambió de etapa.</p>"
+                + cajaDatos("<strong>Código de seguimiento:</strong> #SOL-" + solicitudId + "<br/>"
+                + "<strong>Etapa actual:</strong> " + escaparHtml(etapaNueva))
+                + "<p>Te avisaremos por este medio cuando haya novedades. También puedes consultar el estado "
+                + "en el portal público con tu RUT y correo.</p>";
+
+        enviarCorreoResend(correoDestino, asunto, plantilla("Actualización de tu postulación — AquaChile", cuerpo),
+                null, TipoCorreo.CAMBIO_ETAPA, solicitudId);
+    }
+
+    /**
+     * Cierre respetuoso del proceso. Solo distingue si continúa o no: nunca envía observaciones
+     * del informe psicolaboral (dato sensible).
+     */
+    public void enviarCierreProceso(
+            String correoDestino,
+            String nombreCandidato,
+            String cargo,
+            Long solicitudId,
+            boolean aprobado) {
+
+        String asunto = "Resultado de tu proceso de selección — " + cargo + " (AquaChile)";
+        if (!validarConfiguracionYDestino(correoDestino, asunto, TipoCorreo.CIERRE_PROCESO, solicitudId)) {
+            return;
+        }
+
+        String mensaje = aprobado
+                ? "<p>Nos alegra informarte que finalizaste la etapa de evaluación psicolaboral para el cargo de <strong>"
+                  + escaparHtml(cargo) + "</strong> con un resultado <strong>favorable</strong>.</p>"
+                  + "<p>El equipo de Personas de AquaChile se comunicará contigo para coordinar los siguientes pasos.</p>"
+                : "<p>Queremos agradecer sinceramente tu interés y el tiempo que dedicaste al proceso de selección para el cargo de <strong>"
+                  + escaparHtml(cargo) + "</strong>.</p>"
+                  + "<p>Luego de evaluar los antecedentes, en esta oportunidad <strong>no continuarás</strong> en el proceso. "
+                  + "Esta decisión responde a los requisitos específicos de este cargo y no es un juicio sobre tu valor profesional.</p>"
+                  + "<p>Te invitamos a seguir atento/a a nuevas ofertas en nuestro portal: tus antecedentes serán bienvenidos.</p>";
+
+        String cuerpo = "<p>Hola <strong>" + escaparHtml(nombreCandidato) + "</strong>,</p>"
+                + mensaje
+                + cajaDatos("<strong>Código de seguimiento:</strong> #SOL-" + solicitudId + "<br/>"
+                + "<strong>Estado:</strong> Proceso finalizado")
+                + "<p>Gracias por confiar en AquaChile.</p>";
+
+        enviarCorreoResend(correoDestino, asunto, plantilla("Cierre de tu proceso — AquaChile", cuerpo),
+                null, TipoCorreo.CIERRE_PROCESO, solicitudId);
+    }
+
+    /** Nombre amigable de una etapa del Kanban para mostrar al postulante. */
+    public static String nombreEtapa(String estado) {
+        if (estado == null) return "En revisión";
+        return switch (estado) {
+            case "NUEVA_POSTULACION" -> "Postulación recibida";
+            case "PENDIENTE" -> "En revisión de antecedentes";
+            case "EN_PROCESO" -> "En evaluación psicolaboral";
+            case "FINALIZADA" -> "Proceso finalizado";
+            default -> estado;
+        };
+    }
+
+    private String plantilla(String titulo, String cuerpo) {
+        return "<div style='font-family: Segoe UI, Arial, sans-serif; color: #0f172a; max-width: 600px; margin: 0 auto;'>"
+                + "<div style='background: #0284c7; color: #ffffff; padding: 20px 24px; border-radius: 10px 10px 0 0;'>"
+                + "<h2 style='margin: 0;'>" + escaparHtml(titulo) + "</h2>"
+                + "</div>"
+                + "<div style='border: 1px solid #e2e8f0; border-top: none; padding: 24px; border-radius: 0 0 10px 10px;'>"
+                + cuerpo
+                + "<p style='color: #64748b; font-size: 12px; margin-top: 24px;'>Mensaje automático del Portal de Selección AquaChile.</p>"
+                + "</div></div>";
+    }
+
+    private String cajaDatos(String contenido) {
+        return "<div style='background: #f8fafc; border-left: 4px solid #0284c7; padding: 12px 16px; margin: 18px 0;'>"
+                + contenido + "</div>";
     }
 }

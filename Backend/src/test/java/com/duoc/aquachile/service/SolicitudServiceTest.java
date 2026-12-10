@@ -31,6 +31,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -43,6 +46,7 @@ class SolicitudServiceTest {
     @Mock private EmailService emailService;
     @Mock private ReservaRepository reservaRepository;
     @Mock private GoogleCalendarService googleCalendarService;
+    @Mock private BitacoraService bitacoraService;
 
     @InjectMocks
     private SolicitudService solicitudService;
@@ -288,5 +292,182 @@ class SolicitudServiceTest {
 
         when(solicitudRepository.findById(99L)).thenReturn(Optional.empty());
         assertThrows(ResourceNotFoundException.class, () -> solicitudService.obtenerPorId(99L));
+    }
+    // ===================== Tarea 2: bitácora y correos =====================
+
+    private Usuario usuario(Long id, String nombre, String correo) {
+        Usuario u = new Usuario();
+        u.setId(id);
+        u.setNombre(nombre);
+        u.setCorreo(correo);
+        return u;
+    }
+
+    @Test
+    void crearSolicitudPublica_RegistraBitacoraYAvisaAnalistas() {
+        CandidatoRequestDTO dto = new CandidatoRequestDTO();
+        dto.setCargoPostulacion("Buzo");
+        dto.setFamiliaCargo("Operaciones");
+        Candidato c = new Candidato();
+        c.setId(1L);
+        c.setNombre("Ana");
+        c.setCorreo("ana@test.cl");
+
+        when(candidatoService.crearCandidato(dto, null)).thenReturn(c);
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> {
+            SolicitudEvaluacion s = inv.getArgument(0);
+            s.setId(50L);
+            return s;
+        });
+        when(usuarioRepository.findByRol(RolUsuario.ANALISTA)).thenReturn(List.of(
+                usuario(5L, "Analista Uno", "a1@aquachile.cl"),
+                usuario(6L, "Analista Dos", "a2@aquachile.cl")));
+
+        solicitudService.crearSolicitud(dto);
+
+        verify(bitacoraService).registrar(eq(50L), eq(TipoEventoBitacora.CAMBIO_ESTADO), isNull(),
+                eq(EstadoSolicitud.NUEVA_POSTULACION), anyString());
+        verify(emailService, timeout(2000)).enviarConfirmacionPostulacion("ana@test.cl", "Ana", "Buzo", 50L);
+        verify(emailService, timeout(2000)).enviarAvisoNuevaPostulacion("a1@aquachile.cl", "Analista Uno", "Ana", "Buzo", 50L);
+        verify(emailService, timeout(2000)).enviarAvisoNuevaPostulacion("a2@aquachile.cl", "Analista Dos", "Ana", "Buzo", 50L);
+    }
+
+    @Test
+    void crearSolicitudInterna_ConResponsable_RegistraAsignacionYAvisaEvaluador() {
+        SolicitudRequestDTO dto = new SolicitudRequestDTO();
+        dto.setCandidatoId(1L);
+        dto.setCargo("Jefe Planta");
+        dto.setResponsableId(2L);
+        Candidato c = new Candidato();
+        c.setId(1L);
+        c.setNombre("Luis");
+
+        when(candidatoService.obtenerPorId(1L)).thenReturn(c);
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(usuario(2L, "Dra. Ana", "psico@aquachile.cl")));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> {
+            SolicitudEvaluacion s = inv.getArgument(0);
+            s.setId(60L);
+            return s;
+        });
+
+        solicitudService.crearSolicitud(dto);
+
+        verify(bitacoraService).registrar(eq(60L), eq(TipoEventoBitacora.CAMBIO_ESTADO), isNull(),
+                eq(EstadoSolicitud.PENDIENTE), anyString());
+        verify(bitacoraService).registrar(eq(60L), eq(TipoEventoBitacora.ASIGNACION), isNull(), isNull(),
+                contains("Dra. Ana"));
+        verify(emailService, timeout(2000)).enviarAsignacionEvaluador("psico@aquachile.cl", "Dra. Ana", "Luis", "Jefe Planta", 60L);
+    }
+
+    @Test
+    void actualizarEstado_CambioDeEtapaYAsignacion_RegistraYNotifica() {
+        Candidato c = new Candidato();
+        c.setNombre("Ana");
+        c.setCorreo("ana@test.cl");
+        c.setUrlCv(null);
+        SolicitudEvaluacion sol = new SolicitudEvaluacion();
+        sol.setId(10L);
+        sol.setCandidato(c);
+        sol.setCargo("Analista");
+        sol.setEstado(EstadoSolicitud.NUEVA_POSTULACION);
+        sol.setRecomendacionIa("Puntaje 8/10");
+
+        SolicitudEstadoUpdateDTO dto = new SolicitudEstadoUpdateDTO();
+        dto.setEstado(EstadoSolicitud.PENDIENTE);
+        dto.setResponsableId(2L);
+
+        when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(usuario(2L, "Dra. Ana", "psico@aquachile.cl")));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        solicitudService.actualizarEstado(10L, dto);
+
+        verify(bitacoraService).registrar(10L, TipoEventoBitacora.CAMBIO_ESTADO,
+                EstadoSolicitud.NUEVA_POSTULACION, EstadoSolicitud.PENDIENTE, "Cambio de etapa en el tablero Kanban");
+        verify(bitacoraService).registrar(eq(10L), eq(TipoEventoBitacora.ASIGNACION), isNull(), isNull(), anyString());
+        verify(emailService, timeout(2000)).enviarCambioEtapa("ana@test.cl", "Ana", "Analista", 10L, "En revisión de antecedentes");
+        verify(emailService, timeout(2000)).enviarAsignacionEvaluador("psico@aquachile.cl", "Dra. Ana", "Ana", "Analista", 10L);
+    }
+
+    @Test
+    void actualizarEstado_MismoEstadoYMismoResponsable_NoRegistraNiNotifica() {
+        Usuario psico = usuario(2L, "Dra. Ana", "psico@aquachile.cl");
+        SolicitudEvaluacion sol = new SolicitudEvaluacion();
+        sol.setId(10L);
+        sol.setCandidato(new Candidato());
+        sol.setEstado(EstadoSolicitud.EN_PROCESO);
+        sol.setResponsable(psico);
+        sol.setRecomendacionIa("ok");
+
+        SolicitudEstadoUpdateDTO dto = new SolicitudEstadoUpdateDTO();
+        dto.setEstado(EstadoSolicitud.EN_PROCESO);
+        dto.setResponsableId(2L);
+
+        when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(psico));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        solicitudService.actualizarEstado(10L, dto);
+
+        verifyNoInteractions(bitacoraService);
+        verifyNoInteractions(emailService);
+    }
+
+    @Test
+    void actualizarEstado_AFinalizada_RegistraCierreSinCorreoSiNoHayCorreo() {
+        SolicitudEvaluacion sol = new SolicitudEvaluacion();
+        sol.setId(10L);
+        sol.setCandidato(new Candidato());
+        sol.setEstado(EstadoSolicitud.EN_PROCESO);
+
+        SolicitudEstadoUpdateDTO dto = new SolicitudEstadoUpdateDTO();
+        dto.setEstado(EstadoSolicitud.FINALIZADA);
+
+        when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        solicitudService.actualizarEstado(10L, dto);
+
+        verify(bitacoraService).registrar(10L, TipoEventoBitacora.CIERRE,
+                EstadoSolicitud.EN_PROCESO, EstadoSolicitud.FINALIZADA, "Cambio de etapa en el tablero Kanban");
+        verifyNoInteractions(emailService);
+    }
+
+    @Test
+    void agendarEntrevista_RegistraAgendamientoYCambioDeEstado() {
+        SolicitudEvaluacion sol = solicitudParaEntrevista();
+        sol.setRecomendacionIa("Puntaje 8/10");
+        EntrevistaRequestDTO dto = entrevistaDto();
+        dto.setMoverAEnProceso(true);
+
+        when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservaRepository.findBySolicitudId(10L)).thenReturn(Optional.empty());
+        when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(googleCalendarService.estaConfigurado()).thenReturn(true);
+        when(googleCalendarService.crearEvento(any(DatosEvento.class)))
+                .thenReturn(new EventoCalendar("evt-1", "https://meet.google.com/abc-defg-hij"));
+
+        solicitudService.agendarEntrevista(10L, dto);
+
+        verify(bitacoraService).registrar(eq(10L), eq(TipoEventoBitacora.CAMBIO_ESTADO),
+                eq(EstadoSolicitud.PENDIENTE), eq(EstadoSolicitud.EN_PROCESO), anyString());
+        verify(bitacoraService).registrar(eq(10L), eq(TipoEventoBitacora.AGENDAMIENTO), isNull(), isNull(),
+                argThat(obs -> obs.contains("15/12/2026 10:00") && obs.contains("AGENDADA") && obs.contains("meet.google.com")));
+        verify(emailService, timeout(2000)).enviarInvitacionEntrevista(eq("ana@test.cl"), eq("Ana"), eq("Analista"),
+                eq("TI"), eq(10L), any(), any(), any(), any(), eq(false), eq("Psicologo"), eq("psicologo@aquachile.cl"),
+                eq("https://meet.google.com/abc-defg-hij"));
+    }
+
+    @Test
+    void desasignar_RegistraAsignacionDevueltaABandeja() {
+        SolicitudEvaluacion sol = solicitudParaEntrevista();
+        when(solicitudRepository.findById(10L)).thenReturn(Optional.of(sol));
+        when(solicitudRepository.save(any(SolicitudEvaluacion.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        solicitudService.desasignarSolicitud(10L, null, true);
+
+        verify(bitacoraService).registrar(eq(10L), eq(TipoEventoBitacora.ASIGNACION), eq(EstadoSolicitud.PENDIENTE),
+                eq(EstadoSolicitud.NUEVA_POSTULACION), contains("Psicologo"));
     }
 }

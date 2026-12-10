@@ -8,6 +8,8 @@ import com.duoc.aquachile.exception.ConflictException;
 import com.duoc.aquachile.exception.ResourceNotFoundException;
 import com.duoc.aquachile.model.Candidato;
 import com.duoc.aquachile.model.EstadoSolicitud;
+import com.duoc.aquachile.model.RolUsuario;
+import com.duoc.aquachile.model.TipoEventoBitacora;
 import com.duoc.aquachile.model.SolicitudEvaluacion;
 import com.duoc.aquachile.model.Usuario;
 import com.duoc.aquachile.repository.CandidatoRepository;
@@ -29,8 +31,9 @@ import com.duoc.aquachile.service.integration.GoogleCalendarService.DatosEvento;
 import com.duoc.aquachile.service.integration.GoogleCalendarService.EventoCalendar;
 import java.util.ArrayList;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
+import java.util.Objects;
 
 @Service
 public class SolicitudService {
@@ -43,6 +46,9 @@ public class SolicitudService {
     private final EmailService emailService;
     private final ReservaRepository reservaRepository;
     private final GoogleCalendarService googleCalendarService;
+    private final BitacoraService bitacoraService;
+
+    private static final DateTimeFormatter FMT_FECHA_HORA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     public SolicitudService(
             SolicitudRepository solicitudRepository,
@@ -52,7 +58,8 @@ public class SolicitudService {
             AiService aiService,
             EmailService emailService,
             ReservaRepository reservaRepository,
-            GoogleCalendarService googleCalendarService) {
+            GoogleCalendarService googleCalendarService,
+            BitacoraService bitacoraService) {
         this.solicitudRepository = solicitudRepository;
         this.candidatoService = candidatoService;
         this.candidatoRepository = candidatoRepository;
@@ -61,6 +68,7 @@ public class SolicitudService {
         this.emailService = emailService;
         this.reservaRepository = reservaRepository;
         this.googleCalendarService = googleCalendarService;
+        this.bitacoraService = bitacoraService;
     }
 
     @Transactional
@@ -72,6 +80,8 @@ public class SolicitudService {
         }
 
         boolean esReprogramacion = solicitud.getFechaEntrevista() != null;
+        EstadoSolicitud estadoAnterior = solicitud.getEstado();
+        Usuario responsableAnterior = solicitud.getResponsable();
 
         solicitud.setFechaEntrevista(dto.getFechaHora());
         solicitud.setDuracionEntrevistaMinutos(
@@ -97,6 +107,17 @@ public class SolicitudService {
         solicitud.setReserva(reserva);
         String meetUrl = reserva.getUrlMeet();
 
+        registrarAsignacionSiCambio(solicitud, responsableAnterior);
+        if (estadoAnterior != solicitud.getEstado()) {
+            bitacoraService.registrar(solicitud.getId(), TipoEventoBitacora.CAMBIO_ESTADO,
+                    estadoAnterior, solicitud.getEstado(), "Movida a En proceso al agendar la entrevista");
+        }
+        bitacoraService.registrar(solicitud.getId(), TipoEventoBitacora.AGENDAMIENTO, null, null,
+                (esReprogramacion ? "Entrevista reprogramada para " : "Entrevista agendada para ")
+                        + solicitud.getFechaEntrevista().format(FMT_FECHA_HORA)
+                        + " · Reserva " + reserva.getEstado()
+                        + (meetUrl != null ? " · Meet: " + meetUrl : ""));
+
         if (solicitud.getCandidato() != null
                 && solicitud.getCandidato().getCorreo() != null
                 && !solicitud.getCandidato().getCorreo().isBlank()) {
@@ -112,7 +133,7 @@ public class SolicitudService {
             String nombrePsicologo = solicitud.getResponsable() != null ? solicitud.getResponsable().getNombre() : null;
             String correoPsicologo = solicitud.getResponsable() != null ? solicitud.getResponsable().getCorreo() : null;
 
-            CompletableFuture.runAsync(() ->
+            DespuesDelCommit.ejecutar(() ->
                     emailService.enviarInvitacionEntrevista(
                             correo, nombre, cargo, familia, solicitudId,
                             fechaHora, duracion, modalidad, notas,
@@ -204,14 +225,25 @@ public class SolicitudService {
         solicitud.setEstado(EstadoSolicitud.NUEVA_POSTULACION);
 
         SolicitudEvaluacion guardada = solicitudRepository.save(solicitud);
+        Long solicitudId = guardada.getId();
+        String nombre = candidato.getNombre();
+
+        bitacoraService.registrar(solicitudId, TipoEventoBitacora.CAMBIO_ESTADO, null,
+                EstadoSolicitud.NUEVA_POSTULACION, "Postulación recibida desde el portal público");
 
         if (candidato.getCorreo() != null && !candidato.getCorreo().isBlank()) {
             String correo = candidato.getCorreo();
-            String nombre = candidato.getNombre();
-            Long solicitudId = guardada.getId();
-
-            CompletableFuture.runAsync(() ->
+            DespuesDelCommit.ejecutar(() ->
                     emailService.enviarConfirmacionPostulacion(correo, nombre, cargoLimpio, solicitudId)
+            );
+        }
+
+        // Aviso a cada analista: hay una nueva postulación en la bandeja
+        for (Usuario analista : usuarioRepository.findByRol(RolUsuario.ANALISTA)) {
+            String correoAnalista = analista.getCorreo();
+            String nombreAnalista = analista.getNombre();
+            DespuesDelCommit.ejecutar(() ->
+                    emailService.enviarAvisoNuevaPostulacion(correoAnalista, nombreAnalista, nombre, cargoLimpio, solicitudId)
             );
         }
 
@@ -240,7 +272,11 @@ public class SolicitudService {
             solicitud.setResponsable(responsable);
         }
 
-        return solicitudRepository.save(solicitud);
+        SolicitudEvaluacion guardada = solicitudRepository.save(solicitud);
+        bitacoraService.registrar(guardada.getId(), TipoEventoBitacora.CAMBIO_ESTADO, null,
+                EstadoSolicitud.PENDIENTE, "Solicitud creada internamente");
+        registrarAsignacionSiCambio(guardada, null);
+        return guardada;
     }
 
     public List<SolicitudEvaluacion> obtenerTodas() {
@@ -252,12 +288,16 @@ public class SolicitudService {
                 .orElseThrow(() -> new ResourceNotFoundException("Solicitud no encontrada con ID: " + id));
     }
 
+    @Transactional
     public SolicitudEvaluacion actualizarEstado(Long id, SolicitudEstadoUpdateDTO dto) {
         SolicitudEvaluacion solicitud = obtenerPorId(id);
 
         if (solicitud.getEstado() == EstadoSolicitud.FINALIZADA) {
             throw new ConflictException("Esta postulación ya está finalizada y no puede cambiar de estado.");
         }
+
+        EstadoSolicitud estadoAnterior = solicitud.getEstado();
+        Usuario responsableAnterior = solicitud.getResponsable();
 
         solicitud.setEstado(dto.getEstado());
 
@@ -268,6 +308,15 @@ public class SolicitudService {
         }
 
         solicitud = solicitudRepository.save(solicitud);
+
+        registrarAsignacionSiCambio(solicitud, responsableAnterior);
+        if (estadoAnterior != solicitud.getEstado()) {
+            TipoEventoBitacora tipo = solicitud.getEstado() == EstadoSolicitud.FINALIZADA
+                    ? TipoEventoBitacora.CIERRE : TipoEventoBitacora.CAMBIO_ESTADO;
+            bitacoraService.registrar(solicitud.getId(), tipo, estadoAnterior, solicitud.getEstado(),
+                    "Cambio de etapa en el tablero Kanban");
+            notificarCambioEtapa(solicitud);
+        }
 
         boolean sinAnalisisValido = solicitud.getRecomendacionIa() == null
                 || solicitud.getRecomendacionIa().startsWith("Error")
@@ -294,7 +343,7 @@ public class SolicitudService {
             Long solicitudId = solicitud.getId();
             String urlCv = solicitud.getCandidato().getUrlCv();
             String cargo = solicitud.getCargo();
-            CompletableFuture.runAsync(() -> procesarEvaluacionEnSegundoPlano(solicitudId, urlCv, cargo));
+            DespuesDelCommit.ejecutar(() -> procesarEvaluacionEnSegundoPlano(solicitudId, urlCv, cargo));
         } else {
             solicitud.setRecomendacionIa("El candidato no adjuntó un archivo CV para analizar.");
             solicitudRepository.save(solicitud);
@@ -397,6 +446,9 @@ public class SolicitudService {
             }
         }
 
+        EstadoSolicitud estadoAnterior = solicitud.getEstado();
+        String nombreAnterior = solicitud.getResponsable() != null ? solicitud.getResponsable().getNombre() : "sin responsable";
+
         solicitud.setResponsable(null);
         solicitud.setEstado(EstadoSolicitud.NUEVA_POSTULACION);
         solicitud.setFechaEntrevista(null);
@@ -404,6 +456,54 @@ public class SolicitudService {
         solicitud.setModalidadEntrevista(null);
         solicitud.setNotasEntrevista(null);
 
-        return solicitudRepository.save(solicitud);
+        SolicitudEvaluacion guardada = solicitudRepository.save(solicitud);
+        bitacoraService.registrar(guardada.getId(), TipoEventoBitacora.ASIGNACION, estadoAnterior,
+                EstadoSolicitud.NUEVA_POSTULACION, "Devuelta a la bandeja (antes: " + nombreAnterior + ")");
+        return guardada;
+    }
+
+    // ===================== Bitácora y notificaciones (EFT-E08, E10) =====================
+
+    /**
+     * Si el responsable cambió respecto de {@code anterior}, registra ASIGNACION en la bitácora
+     * y avisa por correo al nuevo evaluador (después del commit).
+     */
+    private void registrarAsignacionSiCambio(SolicitudEvaluacion solicitud, Usuario anterior) {
+        Usuario nuevo = solicitud.getResponsable();
+        Long idAnterior = anterior != null ? anterior.getId() : null;
+        Long idNuevo = nuevo != null ? nuevo.getId() : null;
+        if (nuevo == null || Objects.equals(idAnterior, idNuevo)) {
+            return;
+        }
+
+        bitacoraService.registrar(solicitud.getId(), TipoEventoBitacora.ASIGNACION, null, null,
+                "Asignada a " + nuevo.getNombre()
+                        + (anterior != null ? " (antes: " + anterior.getNombre() + ")" : ""));
+
+        String correo = nuevo.getCorreo();
+        String nombreEvaluador = nuevo.getNombre();
+        String nombreCandidato = solicitud.getCandidato() != null ? solicitud.getCandidato().getNombre() : "Postulante";
+        String cargo = solicitud.getCargo();
+        Long solicitudId = solicitud.getId();
+        DespuesDelCommit.ejecutar(() ->
+                emailService.enviarAsignacionEvaluador(correo, nombreEvaluador, nombreCandidato, cargo, solicitudId)
+        );
+    }
+
+    /** Avisa al postulante que su postulación cambió de etapa (sin datos internos). */
+    private void notificarCambioEtapa(SolicitudEvaluacion solicitud) {
+        if (solicitud.getCandidato() == null
+                || solicitud.getCandidato().getCorreo() == null
+                || solicitud.getCandidato().getCorreo().isBlank()) {
+            return;
+        }
+        String correo = solicitud.getCandidato().getCorreo();
+        String nombre = solicitud.getCandidato().getNombre();
+        String cargo = solicitud.getCargo();
+        Long solicitudId = solicitud.getId();
+        String etapa = EmailService.nombreEtapa(solicitud.getEstado().name());
+        DespuesDelCommit.ejecutar(() ->
+                emailService.enviarCambioEtapa(correo, nombre, cargo, solicitudId, etapa)
+        );
     }
 }
