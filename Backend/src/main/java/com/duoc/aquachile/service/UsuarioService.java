@@ -123,11 +123,13 @@ public class UsuarioService {
     }
 
     public Usuario validarCredenciales(String correo, String passwordIngresada) {
+        // 401 (no 500) y el mismo mensaje si el correo no existe o la clave es incorrecta,
+        // para no revelar qué cuentas existen.
         Usuario usuario = usuarioRepository.findByCorreo(correo)
-                .orElseThrow(() -> new RuntimeException("Credenciales inválidas"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales inválidas"));
 
         if (!passwordEncoder.matches(passwordIngresada, usuario.getPassword())) {
-            throw new RuntimeException("Credenciales inválidas");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales inválidas");
         }
 
         return usuario;

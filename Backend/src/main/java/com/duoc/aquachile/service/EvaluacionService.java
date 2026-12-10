@@ -2,6 +2,7 @@ package com.duoc.aquachile.service;
 
 import com.duoc.aquachile.dto.EvaluacionRequestDTO;
 import com.duoc.aquachile.exception.ConflictException;
+import com.duoc.aquachile.model.EstadoOferta;
 import com.duoc.aquachile.model.EstadoSolicitud;
 import com.duoc.aquachile.model.Evaluacion;
 import com.duoc.aquachile.model.SolicitudEvaluacion;
@@ -56,7 +57,7 @@ public class EvaluacionService {
         solicitud.setEstado(EstadoSolicitud.FINALIZADA);
         solicitudRepository.save(solicitud);
 
-        // Si el candidato resulta "Apto", descontar 1 cupo de la oferta activa y desactivarla si llega a 0
+        // Si el candidato resulta "Apto", descontar 1 cupo de la oferta PUBLICADA y cerrarla si llega a 0
         String resultado = dto.getResultadoGeneral() != null ? dto.getResultadoGeneral().trim() : "";
         boolean esAprobado = "Apto".equalsIgnoreCase(resultado)
                 || "Apto con Observaciones".equalsIgnoreCase(resultado);
@@ -79,13 +80,13 @@ public class EvaluacionService {
         }
 
         if (esAprobado && solicitud.getCargo() != null && !solicitud.getCargo().isBlank()) {
-            ofertaRepository.findFirstByTituloCargoIgnoreCaseAndEstadoActivoTrue(solicitud.getCargo().trim())
+            ofertaRepository.findFirstByTituloCargoIgnoreCaseAndEstado(solicitud.getCargo().trim(), EstadoOferta.PUBLICADA)
                     .ifPresent(oferta -> {
                         int cuposActuales = oferta.getCuposDisponibles() != null ? oferta.getCuposDisponibles() : 0;
                         int nuevosCupos = Math.max(0, cuposActuales - 1);
                         oferta.setCuposDisponibles(nuevosCupos);
                         if (nuevosCupos <= 0) {
-                            oferta.setEstadoActivo(false);
+                            oferta.setEstado(EstadoOferta.CERRADA);
                         }
                         ofertaRepository.save(oferta);
                     });

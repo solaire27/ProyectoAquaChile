@@ -76,4 +76,38 @@ class SupabaseStorageServiceTest {
 
         assertThrows(RuntimeException.class, () -> storageService.descargarCv("no_existe.pdf"));
     }
+
+    @Test
+    void subirArchivo_usaUpsertYRutaExacta() {
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(String.class)))
+                .thenReturn(new ResponseEntity<>("{}", HttpStatus.OK));
+
+        String ruta = storageService.subirArchivo("ana_1/informe_psicolaboral.pdf", new byte[]{1}, "application/pdf");
+
+        assertEquals("ana_1/informe_psicolaboral.pdf", ruta);
+        org.mockito.ArgumentCaptor<HttpEntity> captor = org.mockito.ArgumentCaptor.forClass(HttpEntity.class);
+        verify(restTemplate).exchange(eq("https://test.supabase.co/storage/v1/object/cv_candidatos/ana_1/informe_psicolaboral.pdf"),
+                eq(HttpMethod.POST), captor.capture(), eq(String.class));
+        assertEquals("true", captor.getValue().getHeaders().getFirst("x-upsert"));
+    }
+
+    @Test
+    void subirArchivo_errorDeSupabase() {
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(String.class)))
+                .thenReturn(new ResponseEntity<>("err", HttpStatus.BAD_REQUEST));
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> storageService.subirArchivo("a/b.txt", new byte[]{1}, "text/plain"));
+        assertTrue(ex.getMessage().contains("Error al subir el archivo"));
+    }
+
+    @Test
+    void descargarArchivo_yNombreCarpeta() {
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(byte[].class)))
+                .thenReturn(new ResponseEntity<>(new byte[]{7}, HttpStatus.OK));
+        assertArrayEquals(new byte[]{7}, storageService.descargarArchivo("a/b.pdf"));
+
+        assertTrue(storageService.generarNombreCarpeta("José Pérez").matches("jose_perez_[0-9a-f]{8}"));
+        assertTrue(storageService.generarNombreCarpeta(" ").startsWith("postulante_"));
+        assertTrue(storageService.generarNombreCarpeta(null).startsWith("postulante_"));
+    }
 }

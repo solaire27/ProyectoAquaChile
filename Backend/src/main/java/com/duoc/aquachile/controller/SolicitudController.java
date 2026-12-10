@@ -184,6 +184,9 @@ public class SolicitudController {
             dto.setEstadoReserva(entidad.getReserva().getEstado() != null
                     ? entidad.getReserva().getEstado().name() : null);
         }
+        dto.setTieneInforme(entidad.getUrlInforme() != null && !entidad.getUrlInforme().isBlank());
+        dto.setTieneAnotaciones(entidad.getUrlAnotaciones() != null && !entidad.getUrlAnotaciones().isBlank());
+        dto.setAutorizacionTranscripcion(entidad.isAutorizacionTranscripcion());
         return dto;
     }
 }
