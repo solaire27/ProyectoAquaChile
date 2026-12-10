@@ -48,7 +48,7 @@ public class SolicitudController {
         return new ResponseEntity<>(mapearAResponse(creada), HttpStatus.CREATED);
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'PSICOLOGO', 'ANALISTA')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PSICOLOGO', 'ANALISTA', 'JEFATURA')")
     @GetMapping
     public ResponseEntity<List<SolicitudResponseDTO>> listar(){
         List<SolicitudResponseDTO> lista = solicitudService.obtenerTodas().stream()
@@ -57,7 +57,7 @@ public class SolicitudController {
         return ResponseEntity.ok(lista);
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'PSICOLOGO', 'ANALISTA')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PSICOLOGO', 'ANALISTA', 'JEFATURA')")
     @GetMapping("/{id}")
     public ResponseEntity<SolicitudResponseDTO> obtener(@PathVariable Long id) {
         return ResponseEntity.ok(mapearAResponse(solicitudService.obtenerPorId(id)));

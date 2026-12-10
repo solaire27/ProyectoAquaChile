@@ -1,8 +1,10 @@
 package com.duoc.aquachile.controller;
 
+import com.duoc.aquachile.dto.PlazosResumenDTO;
 import com.duoc.aquachile.model.*;
 import com.duoc.aquachile.repository.SolicitudRepository;
 import com.duoc.aquachile.repository.UsuarioRepository;
+import com.duoc.aquachile.service.PlazoService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -21,6 +23,7 @@ class MetricaControllerTest {
 
     @Mock private UsuarioRepository usuarioRepository;
     @Mock private SolicitudRepository solicitudRepository;
+    @Mock private PlazoService plazoService;
 
     @InjectMocks
     private MetricaController controller;
@@ -56,5 +59,17 @@ class MetricaControllerTest {
         assertEquals(1, body.get("totalPsicologos"));
         assertEquals(1, body.get("totalAsignadasPsicologos"));
         assertEquals(1L, body.get("sinAsignar"));
+    }
+
+    @Test
+    void obtenerPlazos_delegaEnPlazoServiceConFiltro() {
+        PlazosResumenDTO resumen = new PlazosResumenDTO();
+        resumen.setTotalAtrasadas(3);
+        when(plazoService.calcular(7L)).thenReturn(resumen);
+
+        PlazosResumenDTO body = controller.obtenerPlazos(7L).getBody();
+
+        assertSame(resumen, body);
+        verify(plazoService).calcular(7L);
     }
 }
