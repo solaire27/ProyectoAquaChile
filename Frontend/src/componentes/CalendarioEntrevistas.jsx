@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
     FiCalendar, FiChevronLeft, FiChevronRight, FiClock,
-    FiUserCheck, FiMapPin, FiExternalLink, FiEye, FiFilter
+    FiUserCheck, FiMapPin, FiExternalLink, FiEye, FiFilter, FiVideo
 } from 'react-icons/fi';
 
 const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -15,6 +15,56 @@ const toKeyFecha = (date) => {
     const m = String(date.getMonth() + 1).padStart(2, '0');
     const d = String(date.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
+};
+
+const obtenerBadgeReservaCalendario = (estadoReserva) => {
+    if (!estadoReserva) return null;
+    if (estadoReserva === 'AGENDADA') {
+        return {
+            texto: 'AGENDADA',
+            style: {
+                display: 'inline-block',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                fontSize: '11px',
+                fontWeight: 700,
+                backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                color: '#6ee7b7',
+                border: '1px solid rgba(16, 185, 129, 0.4)'
+            }
+        };
+    }
+    if (estadoReserva === 'REPROGRAMADA') {
+        return {
+            texto: 'REPROGRAMADA',
+            style: {
+                display: 'inline-block',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                fontSize: '11px',
+                fontWeight: 700,
+                backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                color: '#7dd3fc',
+                border: '1px solid rgba(56, 189, 248, 0.4)'
+            }
+        };
+    }
+    if (estadoReserva === 'ERROR_CALENDAR') {
+        return {
+            texto: 'ERROR_CALENDAR — No se pudo crear el evento en Google Calendar; la invitación salió por correo',
+            style: {
+                display: 'inline-block',
+                padding: '3px 8px',
+                borderRadius: '6px',
+                fontSize: '11px',
+                fontWeight: 600,
+                backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                color: '#fca5a5',
+                border: '1px solid rgba(239, 68, 68, 0.4)'
+            }
+        };
+    }
+    return null;
 };
 
 const construirLinkCalendar = (sol) => {
@@ -273,6 +323,7 @@ const CalendarioEntrevistas = ({
                                         hour: '2-digit',
                                         minute: '2-digit'
                                     });
+                                    const badgeReserva = obtenerBadgeReservaCalendario(sol.estadoReserva);
 
                                     return (
                                         <div key={sol.id} className="agenda-item-card">
@@ -301,6 +352,17 @@ const CalendarioEntrevistas = ({
                                                 <span><FiUserCheck /> {sol.nombreResponsable || 'Sin responsable'}</span>
                                             </div>
 
+                                            {badgeReserva && (
+                                                <div style={{ margin: '6px 0' }}>
+                                                    <span
+                                                        className={`reserva-status-badge reserva-${sol.estadoReserva.toLowerCase()}`}
+                                                        style={badgeReserva.style}
+                                                    >
+                                                        {badgeReserva.texto}
+                                                    </span>
+                                                </div>
+                                            )}
+
                                             {sol.notasEntrevista && (
                                                 <p className="agenda-notes">{sol.notasEntrevista}</p>
                                             )}
@@ -313,14 +375,25 @@ const CalendarioEntrevistas = ({
                                                 >
                                                     <FiEye /> Ver Ficha
                                                 </button>
-                                                <a
-                                                    href={construirLinkCalendar(sol)}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="btn-agenda-gcal"
-                                                >
-                                                    <FiExternalLink /> Google Calendar
-                                                </a>
+                                                {sol.meetUrl ? (
+                                                    <a
+                                                        href={sol.meetUrl}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="btn-agenda-gcal"
+                                                    >
+                                                        <FiVideo /> Unirse a Meet
+                                                    </a>
+                                                ) : (
+                                                    <a
+                                                        href={construirLinkCalendar(sol)}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="btn-agenda-gcal"
+                                                    >
+                                                        <FiExternalLink /> Agregar a Google Calendar
+                                                    </a>
+                                                )}
                                             </div>
                                         </div>
                                     );

@@ -7,7 +7,8 @@ import {
     FiUserCheck, FiFileText, FiBriefcase,
     FiCalendar, FiRefreshCw, FiUsers, FiUserPlus,
     FiExternalLink, FiPrinter, FiInfo, FiShield, FiInbox,
-    FiCornerUpLeft, FiMessageSquare, FiArchive, FiLock, FiCreditCard
+    FiCornerUpLeft, FiMessageSquare, FiArchive, FiLock, FiCreditCard,
+    FiVideo, FiFolder, FiHelpCircle
 } from 'react-icons/fi';
 import api from '../services/api';
 import { analizarEstadoIa, parsearAnalisisIa } from '../utils/iaHelper';
@@ -20,6 +21,9 @@ import CalendarioEntrevistas from './CalendarioEntrevistas';
 import BandejaPostulaciones from './BandejaPostulaciones';
 import PostulacionesFinalizadas from './PostulacionesFinalizadas';
 import NuevaPostulacion from './NuevaPostulacion';
+import BitacoraSolicitud from './BitacoraSolicitud';
+import CarpetaPostulante from './CarpetaPostulante';
+import TutorialGuiado from './TutorialGuiado';
 import {
     SelectorFechaEntrevista,
     SelectorHoraEntrevista
@@ -27,6 +31,7 @@ import {
 import './DashboardPsicologo.css';
 import AquaLoader from './AquaLoader';
 import LogoAquaChile from './LogoAquaChile';
+
 
 const opcionesCargos = {
     Operativo: ['Operario de Planta', 'Asistente de Producción', 'Técnico de Mantenimiento', 'Operario de Grúa'],
@@ -62,6 +67,69 @@ const escaparHtml = (texto) => {
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+};
+
+const obtenerMensajeErrorApi = (error, fallback) => {
+    if (error?.response?.status === 403) {
+        return error.response?.data?.message || 'No tienes permisos para realizar esta acción';
+    }
+    return error?.response?.data?.message || fallback;
+};
+
+const obtenerConfigBadgeReserva = (estadoReserva) => {
+    if (!estadoReserva) return null;
+    if (estadoReserva === 'AGENDADA') {
+        return {
+            texto: 'AGENDADA',
+            style: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                fontSize: '11px',
+                fontWeight: 700,
+                backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                color: '#6ee7b7',
+                border: '1px solid rgba(16, 185, 129, 0.4)'
+            }
+        };
+    }
+    if (estadoReserva === 'REPROGRAMADA') {
+        return {
+            texto: 'REPROGRAMADA',
+            style: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                fontSize: '11px',
+                fontWeight: 700,
+                backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                color: '#7dd3fc',
+                border: '1px solid rgba(56, 189, 248, 0.4)'
+            }
+        };
+    }
+    if (estadoReserva === 'ERROR_CALENDAR') {
+        return {
+            texto: 'ERROR_CALENDAR — No se pudo crear el evento en Google Calendar; la invitación salió por correo',
+            style: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px 9px',
+                borderRadius: '8px',
+                fontSize: '11px',
+                fontWeight: 600,
+                backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                color: '#fca5a5',
+                border: '1px solid rgba(239, 68, 68, 0.4)'
+            }
+        };
+    }
+    return null;
 };
 
 const construirUrlGoogleCalendarDesdeSolicitud = (sol) => {
@@ -116,6 +184,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
 
     const [solicitudes, setSolicitudes] = useState([]);
     const [metricasEquipo, setMetricasEquipo] = useState(null);
+    const [puedeVerCandidatos, setPuedeVerCandidatos] = useState(true);
     const [loading, setLoading] = useState(true);
     const [analizandoIaId, setAnalizandoIaId] = useState(null);
     const [tomandoId, setTomandoId] = useState(null);
@@ -129,17 +198,23 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     const [filtroPsicologoKanban, setFiltroPsicologoKanban] = useState('TODOS');
 
     const [solicitudSeleccionada, setSolicitudSeleccionada] = useState(null);
+    const [carpetaSolicitudModal, setCarpetaSolicitudModal] = useState(null);
+    const [tutorialAbierto, setTutorialAbierto] = useState(undefined);
     const [confirmarModal, setConfirmarModal] = useState({ isOpen: false, solicitudId: null });
     const [eliminarModal, setEliminarModal] = useState({ isOpen: false, id: null, nombre: '' });
     const [desasignarModal, setDesasignarModal] = useState({ isOpen: false, solicitud: null });
     const [evaluacionModal, setEvaluacionModal] = useState({ isOpen: false, solicitudId: null });
     const [datosEvaluacion, setDatosEvaluacion] = useState({ resultadoGeneral: 'Apto', observaciones: '' });
+    const [erroresEvaluacion, setErroresEvaluacion] = useState({});
 
     const [entrevistaModal, setEntrevistaModal] = useState({
         isOpen: false,
         solicitud: null,
         moverAEnProceso: false
     });
+
+    const [erroresEntrevista, setErroresEntrevista] = useState({});
+
     const [datosEntrevista, setDatosEntrevista] = useState({
         fecha: '',
         hora: '10:00',
@@ -152,9 +227,10 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     const rolActual = usuario?.rol || 'PSICOLOGO';
     const esAdmin = rolActual === 'ADMIN';
     const esAnalista = rolActual === 'ANALISTA';
-    const puedeGestionarFlujo = !esAnalista;
+    const esJefatura = rolActual === 'JEFATURA';
+    const puedeGestionarFlujo = !esAnalista && !esJefatura;
     const puedeCrearPostulacion = esAdmin || esAnalista;
-    const veTodosLosTableros = esAdmin || esAnalista;
+    const veTodosLosTableros = esAdmin || esAnalista || esJefatura;
 
     const vistaActiva = resolverVistaDesdeRuta(location.pathname);
 
@@ -162,12 +238,14 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     useEffect(() => {
         if (!esAdmin && (vistaActiva === 'ofertas' || vistaActiva === 'usuarios')) {
             navigate('/dashboard', { replace: true });
-        } else if (esAnalista && (vistaActiva === 'bandeja' || vistaActiva === 'calendario')) {
+        } else if ((esAnalista || esJefatura) && (vistaActiva === 'bandeja' || vistaActiva === 'calendario')) {
             navigate('/dashboard', { replace: true });
         } else if (!puedeCrearPostulacion && vistaActiva === 'nueva-postulacion') {
             navigate('/dashboard', { replace: true });
+        } else if (!puedeVerCandidatos && vistaActiva === 'candidatos') {
+            navigate('/dashboard', { replace: true });
         }
-    }, [vistaActiva, esAdmin, esAnalista, puedeCrearPostulacion, navigate]);
+    }, [vistaActiva, esAdmin, esAnalista, esJefatura, puedeCrearPostulacion, puedeVerCandidatos, navigate]);
 
     const columnas = [
         { key: 'NUEVA_POSTULACION', titulo: 'Nuevas Postulaciones', color: '#38bdf8' },
@@ -200,7 +278,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     };
 
     const cargarMetricasEquipo = async () => {
-        if (!esAdmin && !esAnalista) return;
+        if (!esAdmin && !esAnalista && !esJefatura) return;
         try {
             const resMetricas = await api.get('/metricas/psicologos');
             setMetricasEquipo(resMetricas.data);
@@ -210,50 +288,55 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     };
 
     const fetchSolicitudes = async (silencioso = false) => {
-            if (!silencioso) setLoading(true);
+        if (!silencioso) setLoading(true);
 
-            try {
-                const [resSolicitudes, resCandidatos] = await Promise.all([
-                    api.get('/solicitudes'),
-                    api.get('/candidatos').catch(() => ({ data: [] }))
-                ]);
-
-                const mapaRutPorCandidato = {};
-                if (Array.isArray(resCandidatos?.data)) {
-                    resCandidatos.data.forEach(c => {
-                        if (c?.id && c?.rut) {
-                            mapaRutPorCandidato[c.id] = c.rut;
-                        }
-                    });
-                }
-
-                if (Array.isArray(resSolicitudes.data)) {
-                    const enriquecidas = resSolicitudes.data.map(sol => ({
-                        ...sol,
-                        rutCandidato: sol.rutCandidato || mapaRutPorCandidato[sol.candidatoId] || ''
-                    }));
-                    setSolicitudes(enriquecidas);
-                    setSolicitudSeleccionada(prev => {
-                        if (!prev) return null;
-                        return enriquecidas.find(item => item.id === prev.id) || prev;
-                    });
-                }
-
-                await cargarMetricasEquipo();
-            } catch (error) {
-                console.error('Error al cargar solicitudes:', error);
-                if (error.response?.status === 401 || error.response?.status === 403) {
-                    mostrarToast('Tu sesión expiró o no tienes permisos suficientes.', 'error');
-                    if (error.response?.status === 401) {
-                        setTimeout(() => alCerrarSesion(), 1200);
+        try {
+            const [resSolicitudes, resCandidatos] = await Promise.all([
+                api.get('/solicitudes'),
+                api.get('/candidatos').catch((errCand) => {
+                    if (errCand?.response?.status === 403) {
+                        setPuedeVerCandidatos(false);
                     }
-                } else {
-                    mostrarToast('No se pudieron actualizar las solicitudes.', 'error');
-                }
-            } finally {
-                setLoading(false);
+                    return { data: [] };
+                })
+            ]);
+
+            const mapaRutPorCandidato = {};
+            if (Array.isArray(resCandidatos?.data)) {
+                resCandidatos.data.forEach(c => {
+                    if (c?.id && c?.rut) {
+                        mapaRutPorCandidato[c.id] = c.rut;
+                    }
+                });
             }
-        };
+
+            if (Array.isArray(resSolicitudes.data)) {
+                const enriquecidas = resSolicitudes.data.map(sol => ({
+                    ...sol,
+                    rutCandidato: sol.rutCandidato || mapaRutPorCandidato[sol.candidatoId] || ''
+                }));
+                setSolicitudes(enriquecidas);
+                setSolicitudSeleccionada(prev => {
+                    if (!prev) return null;
+                    return enriquecidas.find(item => item.id === prev.id) || prev;
+                });
+            }
+
+            await cargarMetricasEquipo();
+        } catch (error) {
+            console.error('Error al cargar solicitudes:', error);
+            if (error.response?.status === 401) {
+                mostrarToast('Tu sesión expiró. Redirigiendo al inicio de sesión...', 'error');
+                setTimeout(() => alCerrarSesion(), 1200);
+            } else if (error.response?.status === 403) {
+                mostrarToast(obtenerMensajeErrorApi(error, 'No tienes permisos para realizar esta acción'), 'error');
+            } else {
+                mostrarToast('No se pudieron actualizar las solicitudes.', 'error');
+            }
+        } finally {
+            setLoading(false);
+        }
+    };
 
     useEffect(() => {
         fetchSolicitudes();
@@ -285,7 +368,6 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         setTomandoId(sol.id);
 
         try {
-            // Mantiene el estado NUEVA_POSTULACION al pasar al Tablero Kanban del responsable
             const { data } = await api.patch(`/solicitudes/${sol.id}/estado`, {
                 estado: sol.estado,
                 responsableId: usuario.id
@@ -306,7 +388,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         } catch (error) {
             console.error('Error al aceptar postulación:', error);
             mostrarToast(
-                error.response?.data?.message || 'No se pudo asignar la postulación.',
+                obtenerMensajeErrorApi(error, 'No se pudo asignar la postulación.'),
                 'error'
             );
         } finally {
@@ -336,7 +418,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         } catch (error) {
             console.error('Error al devolver postulación a la bandeja:', error);
             mostrarToast(
-                error.response?.data?.message || 'No se pudo devolver la postulación a la bandeja.',
+                obtenerMensajeErrorApi(error, 'No se pudo devolver la postulación a la bandeja.'),
                 'error'
             );
         } finally {
@@ -356,7 +438,10 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
             setTimeout(() => window.URL.revokeObjectURL(url), 60000);
         } catch (error) {
             console.error('Error al abrir CV:', error);
-            mostrarToast('No se pudo abrir el CV. Verifica que el archivo exista en Supabase.', 'error');
+            mostrarToast(
+                obtenerMensajeErrorApi(error, 'No se pudo abrir el CV. Verifica que el archivo exista en Supabase.'),
+                'error'
+            );
         } finally {
             setCargandoCv(false);
         }
@@ -377,14 +462,17 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
             mostrarToast('Análisis de IA lanzado en segundo plano.', 'info');
         } catch (error) {
             console.error('Error al reintentar análisis de IA:', error);
-            mostrarToast('No se pudo lanzar el análisis de IA.', 'error');
+            mostrarToast(
+                obtenerMensajeErrorApi(error, 'No se pudo lanzar el análisis de IA.'),
+                'error'
+            );
         } finally {
             setAnalizandoIaId(null);
         }
     };
 
     const abrirModalEntrevista = (sol, moverAEnProceso = false) => {
-        if (!sol || sol.estado === 'FINALIZADA') return;
+        if (!sol || sol.estado === 'FINALIZADA' || !puedeGestionarFlujo) return;
 
         const fechaBase = sol.fechaEntrevista
             ? new Date(sol.fechaEntrevista)
@@ -404,20 +492,28 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
             modalidad: sol.modalidadEntrevista || 'Online (Google Meet)',
             notas: sol.notasEntrevista || ''
         });
+        setErroresEntrevista({});
         setEntrevistaModal({ isOpen: true, solicitud: sol, moverAEnProceso });
     };
 
     const cerrarModalEntrevista = () => {
+        setErroresEntrevista({});
         setEntrevistaModal({ isOpen: false, solicitud: null, moverAEnProceso: false });
     };
 
     const agendarEntrevista = async (e) => {
         e.preventDefault();
         const sol = entrevistaModal.solicitud;
-        if (!sol || sol.estado === 'FINALIZADA' || !datosEntrevista.fecha || !datosEntrevista.hora) {
-            mostrarToast('Selecciona la fecha y hora de la entrevista.', 'error');
+        if (!sol || sol.estado === 'FINALIZADA') return;
+
+        const errores = {};
+        if (!datosEntrevista.fecha) errores.fecha = 'Selecciona la fecha de la entrevista.';
+        if (!datosEntrevista.hora) errores.hora = 'Selecciona la hora de la entrevista.';
+        if (Object.keys(errores).length > 0) {
+            setErroresEntrevista(errores);
             return;
         }
+        setErroresEntrevista({});
 
         setAgendandoEntrevista(true);
 
@@ -432,13 +528,20 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
             };
 
             const { data } = await api.post(`/solicitudes/${sol.id}/entrevista`, payload);
+            const estadoReservaResp = data?.estadoReserva ?? data?.solicitud?.estadoReserva ?? null;
+            const meetUrlResp = data?.meetUrl ?? data?.solicitud?.meetUrl ?? null;
 
             if (data?.solicitud) {
+                const solicitudActualizada = {
+                    ...data.solicitud,
+                    meetUrl: meetUrlResp,
+                    estadoReserva: estadoReservaResp
+                };
                 setSolicitudes(prev =>
-                    prev.map(s => (s.id === data.solicitud.id ? data.solicitud : s))
+                    prev.map(s => (s.id === solicitudActualizada.id ? solicitudActualizada : s))
                 );
                 setSolicitudSeleccionada(prev =>
-                    prev && prev.id === data.solicitud.id ? data.solicitud : prev
+                    prev && prev.id === solicitudActualizada.id ? solicitudActualizada : prev
                 );
             } else {
                 await fetchSolicitudes(true);
@@ -447,16 +550,33 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
             await cargarMetricasEquipo();
             const movido = entrevistaModal.moverAEnProceso;
             cerrarModalEntrevista();
-            mostrarToast(
-                movido
-                    ? 'Entrevista agendada y candidato movido a "En Evaluación Psicológica".'
-                    : 'Entrevista agendada y notificación enviada correctamente.',
-                'success'
-            );
+
+            if (estadoReservaResp === 'ERROR_CALENDAR') {
+                mostrarToast(
+                    'Entrevista registrada, pero no se pudo crear el evento en Google Calendar; la invitación salió por correo.',
+                    'error'
+                );
+            } else if (meetUrlResp) {
+                mostrarToast(
+                    movido
+                        ? 'Entrevista agendada con Google Meet y candidato movido a "En Evaluación Psicológica".'
+                        : estadoReservaResp === 'REPROGRAMADA'
+                            ? 'Entrevista reprogramada y enlace de Google Meet actualizado.'
+                            : 'Entrevista agendada con enlace de Google Meet y notificación enviada.',
+                    'success'
+                );
+            } else {
+                mostrarToast(
+                    movido
+                        ? 'Entrevista agendada y candidato movido a "En Evaluación Psicológica".'
+                        : 'Entrevista agendada y notificación enviada correctamente.',
+                    'success'
+                );
+            }
         } catch (error) {
             console.error('Error al agendar entrevista:', error);
             mostrarToast(
-                error.response?.data?.message || 'No se pudo guardar la entrevista en el servidor.',
+                obtenerMensajeErrorApi(error, 'No se pudo guardar la entrevista en el servidor.'),
                 'error'
             );
         } finally {
@@ -619,6 +739,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     const aceptarConfirmacion = () => {
         const id = confirmarModal.solicitudId;
         setConfirmarModal({ isOpen: false, solicitudId: null });
+        setErroresEvaluacion({});
         setEvaluacionModal({ isOpen: true, solicitudId: id });
     };
 
@@ -665,7 +786,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         } catch (error) {
             console.error('Error al actualizar estado:', error);
             mostrarToast(
-                error.response?.data?.message || 'No se pudo actualizar el estado de la solicitud.',
+                obtenerMensajeErrorApi(error, 'No se pudo actualizar el estado de la solicitud.'),
                 'error'
             );
         } finally {
@@ -674,16 +795,24 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
     };
 
     const enviarEvaluacion = async () => {
+        const errores = {};
         if (!datosEvaluacion.resultadoGeneral.trim()) {
-            mostrarToast('El resultado general es obligatorio.', 'error');
+            errores.resultadoGeneral = 'Selecciona el resultado general del dictamen.';
+        }
+        if (!datosEvaluacion.observaciones.trim()) {
+            errores.observaciones = 'Las conclusiones e informe psicológico son obligatorios.';
+        }
+        if (Object.keys(errores).length > 0) {
+            setErroresEvaluacion(errores);
             return;
         }
+        setErroresEvaluacion({});
 
         try {
             await api.post('/evaluaciones', {
                 solicitudId: parseInt(evaluacionModal.solicitudId, 10),
                 resultadoGeneral: datosEvaluacion.resultadoGeneral,
-                observaciones: datosEvaluacion.observaciones
+                observaciones: datosEvaluacion.observaciones.trim()
             });
             cerrarModalEvaluacion();
             mostrarToast(
@@ -694,13 +823,14 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         } catch (error) {
             console.error('Error al registrar evaluación:', error);
             mostrarToast(
-                error.response?.data?.message || 'Error al guardar la evaluación psicolaboral.',
+                obtenerMensajeErrorApi(error, 'Error al guardar la evaluación psicolaboral.'),
                 'error'
             );
         }
     };
 
     const cerrarModalEvaluacion = () => {
+        setErroresEvaluacion({});
         setEvaluacionModal({ isOpen: false, solicitudId: null });
         setDatosEvaluacion({ resultadoGeneral: 'Apto', observaciones: '' });
     };
@@ -721,7 +851,10 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         } catch (error) {
             console.error('Error al eliminar solicitud:', error);
             if (error.response?.status === 403) {
-                mostrarToast('Solo los usuarios con rol ADMIN pueden eliminar solicitudes.', 'error');
+                mostrarToast(
+                    error.response?.data?.message || 'No tienes permisos para realizar esta acción',
+                    'error'
+                );
             } else {
                 mostrarToast(
                     error.response?.data?.message || 'No se pudo eliminar la solicitud.',
@@ -741,7 +874,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
 
     const listaSegura = Array.isArray(solicitudes) ? solicitudes : [];
 
-    // Lista deduplicada de psicólogos/responsables para filtros de ADMIN y ANALISTA
+    // Lista deduplicada de psicólogos/responsables para filtros de ADMIN, ANALISTA y JEFATURA
     const psicologosOpciones = useMemo(() => {
         const mapa = new Map();
 
@@ -781,24 +914,18 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         return <AquaLoader mensaje="Cargando espacio de trabajo de AquaChile..." />;
     }
 
-    // 1) Cola compartida de postulaciones activas SIN responsable asignado
     const solicitudesSinAsignar = listaSegura.filter(
         s => !tieneResponsable(s) && s.estado !== 'FINALIZADA'
     );
 
-    // 2) Espacio de métricas/resumen según rol
     const solicitudesEspacio = veTodosLosTableros
         ? listaSegura
         : listaSegura.filter(esResponsableActual);
 
-    // 3) Tablero Kanban: SOLO postulaciones aceptadas (con responsable) y NO finalizadas
-    //    - ADMIN y ANALISTA ven los tableros asignados (y filtran por psicólogo)
-    //    - PSICOLOGO ve únicamente sus casos asignados activos
     const solicitudesKanbanActivas = veTodosLosTableros
         ? listaSegura.filter(s => tieneResponsable(s) && s.estado !== 'FINALIZADA')
         : listaSegura.filter(s => esResponsableActual(s) && s.estado !== 'FINALIZADA');
 
-    // 4) Archivo de Postulaciones Finalizadas según rol
     const solicitudesFinalizadasVisibles = veTodosLosTableros
         ? listaSegura.filter(s => s.estado === 'FINALIZADA')
         : listaSegura.filter(s => s.estado === 'FINALIZADA' && esResponsableActual(s));
@@ -874,11 +1001,17 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
         !estaFinalizadaModal &&
         (esAdmin || esResponsableActual(solicitudSeleccionada));
 
+    const badgeReservaModal = solicitudSeleccionada
+        ? obtenerConfigBadgeReserva(solicitudSeleccionada.estadoReserva)
+        : null;
+
     const badgePortal = esAdmin
         ? 'Portal Administración'
         : esAnalista
             ? 'Portal Analista'
-            : 'Portal Psicólogos';
+            : esJefatura
+                ? 'Portal Jefatura'
+                : 'Portal Psicólogos';
 
     return (
         <div className="trello-workspace">
@@ -892,6 +1025,11 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                         <span className="brand-name">AquaChile</span>
                     </Link>
                     <span className="workspace-badge">{badgePortal}</span>
+                    {esJefatura && (
+                        <span className="readonly-role-badge">
+                            <FiLock /> Modo solo consulta
+                        </span>
+                    )}
                 </div>
 
                 <div className="topbar-right">
@@ -903,6 +1041,15 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                             <FiPlus /> Nueva Postulación
                         </button>
                     )}
+
+                    <button
+                        type="button"
+                        onClick={() => setTutorialAbierto(true)}
+                        className="btn-trello-logout"
+                        title="Abrir guía rápida según tu rol"
+                    >
+                        <FiHelpCircle /> Guía
+                    </button>
 
                     <div className="user-profile-chip">
                         <div className="user-avatar">
@@ -939,7 +1086,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                         </button>
                     )}
 
-                    {!esAnalista && (
+                    {!esAnalista && !esJefatura && (
                         <button
                             className={`sidebar-nav-item ${vistaActiva === 'bandeja' ? 'active' : ''}`}
                             onClick={() => navigate('/dashboard/bandeja')}
@@ -967,7 +1114,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                         <span className="sidebar-pill pill-success">{solicitudesFinalizadasVisibles.length}</span>
                     </button>
 
-                    {!esAnalista && (
+                    {!esAnalista && !esJefatura && (
                         <button
                             className={`sidebar-nav-item ${vistaActiva === 'calendario' ? 'active' : ''}`}
                             onClick={() => navigate('/dashboard/calendario')}
@@ -977,12 +1124,14 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                         </button>
                     )}
 
-                    <button
-                        className={`sidebar-nav-item ${vistaActiva === 'candidatos' ? 'active' : ''}`}
-                        onClick={() => navigate('/dashboard/candidatos')}
-                    >
-                        <FiUsers /> <span>Directorio Candidatos</span>
-                    </button>
+                    {puedeVerCandidatos && (
+                        <button
+                            className={`sidebar-nav-item ${vistaActiva === 'candidatos' ? 'active' : ''}`}
+                            onClick={() => navigate('/dashboard/candidatos')}
+                        >
+                            <FiUsers /> <span>Directorio Candidatos</span>
+                        </button>
+                    )}
 
                     {esAdmin && (
                         <>
@@ -1027,6 +1176,8 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                     {vistaActiva === 'overview' && (
                         <MetricasPsicologo
                             esAdmin={veTodosLosTableros}
+                            esJefatura={esJefatura}
+                            rolActual={rolActual}
                             metricasEquipo={metricasEquipo}
                             solicitudes={solicitudesEspacio}
                             solicitudesFiltradas={solicitudesEspacio}
@@ -1035,7 +1186,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                             obtenerColorFamilia={obtenerColorFamilia}
                             obtenerIniciales={obtenerIniciales}
                             onIrAlTablero={() => navigate('/dashboard/kanban')}
-                            onIrABandeja={!esAnalista ? () => navigate('/dashboard/bandeja') : undefined}
+                            onIrABandeja={(!esAnalista && !esJefatura) ? () => navigate('/dashboard/bandeja') : undefined}
                             onSeleccionarSolicitud={setSolicitudSeleccionada}
                         />
                     )}
@@ -1043,13 +1194,13 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                     {vistaActiva === 'nueva-postulacion' && puedeCrearPostulacion && (
                         <NuevaPostulacion
                             opcionesCargos={opcionesCargos}
-                            puedeVerBandeja={!esAnalista}
+                            puedeVerBandeja={!esAnalista && !esJefatura}
                             onPostulacionCreada={handlePostulacionCreada}
                             onIrABandeja={() => navigate('/dashboard/bandeja')}
                         />
                     )}
 
-                    {vistaActiva === 'bandeja' && !esAnalista && (
+                    {vistaActiva === 'bandeja' && !esAnalista && !esJefatura && (
                         <BandejaPostulaciones
                             solicitudesSinAsignar={solicitudesSinAsignar}
                             areasDisponibles={areasDisponibles}
@@ -1082,7 +1233,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                             onIrAFinalizadas={() => navigate('/dashboard/finalizadas')}
                             analizandoIaId={analizandoIaId}
                             obtenerIniciales={obtenerIniciales}
-                            soloLectura={esAnalista}
+                            soloLectura={esAnalista || esJefatura}
                             onSeleccionarSolicitud={setSolicitudSeleccionada}
                             onDropTarjeta={handleDropTarjeta}
                         />
@@ -1100,7 +1251,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                         />
                     )}
 
-                    {vistaActiva === 'calendario' && !esAnalista && (
+                    {vistaActiva === 'calendario' && !esAnalista && !esJefatura && (
                         <CalendarioEntrevistas
                             solicitudes={solicitudesEspacio}
                             esAdmin={esAdmin}
@@ -1110,12 +1261,13 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                         />
                     )}
 
-                    {vistaActiva === 'candidatos' && (
+                    {vistaActiva === 'candidatos' && puedeVerCandidatos && (
                         <DirectorioCandidatos
                             obtenerIniciales={obtenerIniciales}
                             solicitudes={listaSegura}
                             areasDisponibles={areasDisponibles}
                             obtenerColorFamilia={obtenerColorFamilia}
+                            soloLectura={esJefatura}
                         />
                     )}
 
@@ -1202,38 +1354,64 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                     </div>
                                 </div>
 
-                                {solicitudSeleccionada.fechaEntrevista && (
+                                {(solicitudSeleccionada.fechaEntrevista || badgeReservaModal) && (
                                     <div className="modal-interview-summary">
                                         <div className="modal-interview-info">
                                             <FiCalendar />
                                             <div>
-                                                <strong>
-                                                    Entrevista agendada:{' '}
-                                                    {new Date(solicitudSeleccionada.fechaEntrevista).toLocaleDateString('es-CL', {
-                                                        day: '2-digit',
-                                                        month: 'long',
-                                                        year: 'numeric'
-                                                    })}{' '}
-                                                    a las{' '}
-                                                    {new Date(solicitudSeleccionada.fechaEntrevista).toLocaleTimeString('es-CL', {
-                                                        hour: '2-digit',
-                                                        minute: '2-digit'
-                                                    })}
-                                                </strong>
-                                                <span>
-                                                    {solicitudSeleccionada.modalidadEntrevista || 'Online'} ·{' '}
-                                                    {solicitudSeleccionada.duracionEntrevistaMinutos || 45} min
-                                                </span>
+                                                {solicitudSeleccionada.fechaEntrevista && (
+                                                    <>
+                                                        <strong>
+                                                            Entrevista agendada:{' '}
+                                                            {new Date(solicitudSeleccionada.fechaEntrevista).toLocaleDateString('es-CL', {
+                                                                day: '2-digit',
+                                                                month: 'long',
+                                                                year: 'numeric'
+                                                            })}{' '}
+                                                            a las{' '}
+                                                            {new Date(solicitudSeleccionada.fechaEntrevista).toLocaleTimeString('es-CL', {
+                                                                hour: '2-digit',
+                                                                minute: '2-digit'
+                                                            })}
+                                                        </strong>
+                                                        <span>
+                                                            {solicitudSeleccionada.modalidadEntrevista || 'Online'} ·{' '}
+                                                            {solicitudSeleccionada.duracionEntrevistaMinutos || 45} min
+                                                        </span>
+                                                    </>
+                                                )}
+                                                {badgeReservaModal && (
+                                                    <div style={{ marginTop: '6px' }}>
+                                                        <span
+                                                            className={`reserva-status-badge reserva-${solicitudSeleccionada.estadoReserva.toLowerCase()}`}
+                                                            style={badgeReservaModal.style}
+                                                        >
+                                                            {badgeReservaModal.texto}
+                                                        </span>
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
-                                        <a
-                                            href={construirUrlGoogleCalendarDesdeSolicitud(solicitudSeleccionada)}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="btn-agenda-gcal"
-                                        >
-                                            <FiExternalLink /> Google Calendar
-                                        </a>
+
+                                        {solicitudSeleccionada.meetUrl ? (
+                                            <a
+                                                href={solicitudSeleccionada.meetUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="btn-agenda-gcal"
+                                            >
+                                                <FiVideo /> Unirse a Meet
+                                            </a>
+                                        ) : solicitudSeleccionada.fechaEntrevista ? (
+                                            <a
+                                                href={construirUrlGoogleCalendarDesdeSolicitud(solicitudSeleccionada)}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="btn-agenda-gcal"
+                                            >
+                                                <FiExternalLink /> Agregar a Google Calendar
+                                            </a>
+                                        ) : null}
                                     </div>
                                 )}
 
@@ -1344,9 +1522,22 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                         </div>
                                     )}
                                 </div>
+                                <BitacoraSolicitud
+                                    solicitud={solicitudSeleccionada}
+                                    usuario={usuario}
+                                    soloLectura={esAnalista || esJefatura}
+                                    onNotificar={mostrarToast}
+                                />
                             </div>
 
                             <aside className="trello-modal-sidebar">
+                                {esJefatura && !estaFinalizadaModal && (
+                                    <div className="locked-stage-notice">
+                                        <FiLock />
+                                        <span>Modo solo consulta. No tienes permisos para modificar esta postulación ni abrir documentos confidenciales.</span>
+                                    </div>
+                                )}
+
                                 {estaFinalizadaModal && (
                                     <div className="locked-stage-notice">
                                         <FiLock />
@@ -1389,18 +1580,20 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                     Acciones
                                 </h5>
 
-                                {solicitudSeleccionada.urlCv ? (
-                                    <button
-                                        className="sidebar-action-btn"
-                                        onClick={() => abrirCvPdf(solicitudSeleccionada.id)}
-                                        disabled={cargandoCv}
-                                    >
-                                        <FiExternalLink /> {cargandoCv ? 'Abriendo CV...' : 'Ver CV (PDF)'}
-                                    </button>
-                                ) : (
-                                    <button className="sidebar-action-btn current-stage" disabled>
-                                        <FiFileText /> Sin CV adjunto
-                                    </button>
+                                {!esJefatura && (
+                                    solicitudSeleccionada.urlCv ? (
+                                        <button
+                                            className="sidebar-action-btn"
+                                            onClick={() => abrirCvPdf(solicitudSeleccionada.id)}
+                                            disabled={cargandoCv}
+                                        >
+                                            <FiExternalLink /> {cargandoCv ? 'Abriendo CV...' : 'Ver CV (PDF)'}
+                                        </button>
+                                    ) : (
+                                        <button className="sidebar-action-btn current-stage" disabled>
+                                            <FiFileText /> Sin CV adjunto
+                                        </button>
+                                    )
                                 )}
 
                                 {puedeGestionarFlujo && !estaFinalizadaModal && tieneResponsable(solicitudSeleccionada) && (
@@ -1419,12 +1612,20 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                     <FiPrinter /> Exportar Ficha PDF
                                 </button>
 
+                                <button
+                                    className="sidebar-action-btn"
+                                    onClick={() => setCarpetaSolicitudModal(solicitudSeleccionada)}
+                                >
+                                    <FiFolder /> Ver Carpeta Completa
+                                </button>
+
                                 {puedeGestionarFlujo && !estaFinalizadaModal && tieneResponsable(solicitudSeleccionada) && (
                                     <button
                                         className="sidebar-action-btn primary-eval-btn"
                                         onClick={() => {
                                             const id = solicitudSeleccionada.id;
                                             setSolicitudSeleccionada(null);
+                                            setErroresEvaluacion({});
                                             setEvaluacionModal({ isOpen: true, solicitudId: id });
                                         }}
                                     >
@@ -1454,6 +1655,25 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                     </div>
                 </div>
             )}
+            {carpetaSolicitudModal && (
+                <CarpetaPostulante
+                    solicitudActual={carpetaSolicitudModal}
+                    solicitudes={listaSegura}
+                    obtenerIniciales={obtenerIniciales}
+                    obtenerColorFamilia={obtenerColorFamilia}
+                    soloLectura={esJefatura}
+                    onNotificar={mostrarToast}
+                    onClose={() => setCarpetaSolicitudModal(null)}
+                />
+            )}
+
+            <TutorialGuiado
+                rol={rolActual}
+                usuarioId={usuario?.id}
+                isOpen={tutorialAbierto}
+                onClose={() => setTutorialAbierto(false)}
+                onNavegar={(ruta) => navigate(ruta)}
+            />
 
             {/* ================= MODAL AGENDAR ENTREVISTA (CALENDAR) ================= */}
             {entrevistaModal.isOpen && entrevistaModal.solicitud && (
@@ -1493,21 +1713,41 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                             </div>
                         )}
 
-                        <form onSubmit={agendarEntrevista} className="create-modal-form">
+                        <form onSubmit={agendarEntrevista} className="create-modal-form" noValidate>
                             <div className="create-form-grid-2">
                                 <div className="create-field">
                                     <label><FiCalendar /> Fecha <span>*</span></label>
                                     <SelectorFechaEntrevista
                                         value={datosEntrevista.fecha}
-                                        onChange={(val) => setDatosEntrevista(prev => ({ ...prev, fecha: val }))}
+                                        onChange={(val) => {
+                                            setDatosEntrevista(prev => ({ ...prev, fecha: val }));
+                                            if (erroresEntrevista.fecha) {
+                                                setErroresEntrevista(prev => ({ ...prev, fecha: '' }));
+                                            }
+                                        }}
                                     />
+                                    {erroresEntrevista.fecha && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEntrevista.fecha}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="create-field">
                                     <label><FiClock /> Hora <span>*</span></label>
                                     <SelectorHoraEntrevista
                                         value={datosEntrevista.hora}
-                                        onChange={(val) => setDatosEntrevista(prev => ({ ...prev, hora: val }))}
+                                        onChange={(val) => {
+                                            setDatosEntrevista(prev => ({ ...prev, hora: val }));
+                                            if (erroresEntrevista.hora) {
+                                                setErroresEntrevista(prev => ({ ...prev, hora: '' }));
+                                            }
+                                        }}
                                     />
+                                    {erroresEntrevista.hora && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEntrevista.hora}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
@@ -1646,21 +1886,43 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                             <label>Resultado General:</label>
                             <select
                                 value={datosEvaluacion.resultadoGeneral}
-                                onChange={(e) => setDatosEvaluacion({ ...datosEvaluacion, resultadoGeneral: e.target.value })}
-                                className="modal-select"
+                                onChange={(e) => {
+                                    setDatosEvaluacion({ ...datosEvaluacion, resultadoGeneral: e.target.value });
+                                    if (erroresEvaluacion.resultadoGeneral) {
+                                        setErroresEvaluacion(prev => ({ ...prev, resultadoGeneral: '' }));
+                                    }
+                                }}
+                                className={`modal-select ${erroresEvaluacion.resultadoGeneral ? 'field-input-error' : ''}`}
+                                aria-invalid={Boolean(erroresEvaluacion.resultadoGeneral)}
                             >
                                 <option value="Apto">Apto</option>
                                 <option value="Apto con Observaciones">Apto con Observaciones</option>
                                 <option value="No Apto">No Apto</option>
                             </select>
+                            {erroresEvaluacion.resultadoGeneral && (
+                                <span className="field-inline-error" role="alert">
+                                    <FiAlertCircle /> {erroresEvaluacion.resultadoGeneral}
+                                </span>
+                            )}
                             <label style={{ marginTop: '10px' }}>Conclusiones e Informe Psicológico:</label>
                             <textarea
                                 value={datosEvaluacion.observaciones}
-                                onChange={(e) => setDatosEvaluacion({ ...datosEvaluacion, observaciones: e.target.value })}
-                                className="modal-textarea"
+                                onChange={(e) => {
+                                    setDatosEvaluacion({ ...datosEvaluacion, observaciones: e.target.value });
+                                    if (erroresEvaluacion.observaciones) {
+                                        setErroresEvaluacion(prev => ({ ...prev, observaciones: '' }));
+                                    }
+                                }}
+                                className={`modal-textarea ${erroresEvaluacion.observaciones ? 'field-input-error' : ''}`}
                                 rows="4"
                                 placeholder="Escribe las fortalezas, brechas detectadas o comentarios de la entrevista..."
+                                aria-invalid={Boolean(erroresEvaluacion.observaciones)}
                             />
+                            {erroresEvaluacion.observaciones && (
+                                <span className="field-inline-error" role="alert">
+                                    <FiAlertCircle /> {erroresEvaluacion.observaciones}
+                                </span>
+                            )}
                         </div>
                         <div className="modal-buttons">
                             <button onClick={cerrarModalEvaluacion} className="btn-cancelar">Cancelar</button>

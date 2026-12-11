@@ -23,9 +23,35 @@ const ofertasMock = [
         cuposDisponibles: 4,
         ubicacion: 'Puerto Montt',
         modalidad: 'Presencial',
+        estado: 'PUBLICADA',
         estadoActivo: true,
         rangoSalarial: '$750.000',
         fechaPublicacion: '2026-11-10T10:00:00'
+    },
+    {
+        id: 2,
+        tituloCargo: 'Jefe de Centro',
+        familiaCargo: 'Jefatura',
+        descripcion: 'Gestión operativa en centro marino',
+        cuposDisponibles: 1,
+        ubicacion: 'Chiloé',
+        modalidad: 'Presencial',
+        estado: 'BORRADOR',
+        estadoActivo: false,
+        rangoSalarial: '$1.800.000',
+        fechaPublicacion: '2026-11-05T10:00:00'
+    },
+    {
+        id: 3,
+        tituloCargo: 'Analista Contable',
+        familiaCargo: 'Administrativo',
+        descripcion: 'Cierres mensuales',
+        cuposDisponibles: 0,
+        ubicacion: 'Puerto Varas',
+        modalidad: 'Híbrida',
+        estado: 'CERRADA',
+        estadoActivo: false,
+        fechaPublicacion: '2026-10-20T10:00:00'
     }
 ];
 
@@ -35,24 +61,78 @@ describe('GestionOfertas', () => {
         api.get.mockResolvedValue({ data: ofertasMock });
     });
 
-    it('lista vacantes, crea una nueva oferta y alterna su estado activo/cerrado', async () => {
+    it('lista vacantes en los tres estados (Publicada, Borrador, Cerrada) y filtra por pestaña y texto', async () => {
         const user = userEvent.setup();
-        api.post.mockResolvedValue({ data: { id: 2 } });
-        api.patch.mockResolvedValue({ data: {} });
 
         render(<GestionOfertas />);
 
         expect(await screen.findByText('Operario de Planta')).toBeInTheDocument();
+        expect(screen.getByText('Jefe de Centro')).toBeInTheDocument();
+        expect(screen.getByText('Analista Contable')).toBeInTheDocument();
 
-        // Cambiar estado Activa -> Cerrada
-        await user.click(screen.getByRole('button', { name: /Activa/i }));
+        // Filtrar por Borradores
+        await user.click(screen.getByRole('button', { name: /Borradores/i }));
+        expect(screen.getByText('Jefe de Centro')).toBeInTheDocument();
+        expect(screen.queryByText('Operario de Planta')).not.toBeInTheDocument();
+
+        // Filtrar por Cerradas
+        await user.click(screen.getByRole('button', { name: /Cerradas/i }));
+        expect(screen.getByText('Analista Contable')).toBeInTheDocument();
+        expect(screen.queryByText('Jefe de Centro')).not.toBeInTheDocument();
+
+        // Volver a Todas y buscar por texto
+        await user.click(screen.getByRole('button', { name: /Todas/i }));
+        const inputBuscar = screen.getByPlaceholderText(/Buscar oferta/i);
+        await user.type(inputBuscar, 'Chiloé');
+        expect(screen.getByText('Jefe de Centro')).toBeInTheDocument();
+        expect(screen.queryByText('Operario de Planta')).not.toBeInTheDocument();
+    });
+
+    it('muestra validaciones inline por campo cuando el formulario de oferta tiene campos vacíos o cupos negativos', async () => {
+        const user = userEvent.setup();
+
+        render(<GestionOfertas />);
+        expect(await screen.findByText('Operario de Planta')).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /Nueva Oferta/i }));
+
+        const inputCupos = screen.getByLabelText(/Cupos Disponibles/i);
+        await user.clear(inputCupos);
+        await user.type(inputCupos, '-2');
+
+        await user.click(screen.getByRole('button', { name: /Publicar Oferta/i }));
+
+        expect(screen.getByText('El título del cargo es obligatorio.')).toBeInTheDocument();
+        expect(screen.getByText('Los cupos disponibles no pueden ser negativos.')).toBeInTheDocument();
+        expect(screen.getByText('La descripción general del cargo es obligatoria.')).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
+    });
+
+    it('crea una oferta como Borrador y otra como Publicada', async () => {
+        const user = userEvent.setup();
+        api.post.mockResolvedValue({ data: { id: 10 } });
+
+        render(<GestionOfertas />);
+        expect(await screen.findByText('Operario de Planta')).toBeInTheDocument();
+
+        // Crear como Borrador
+        await user.click(screen.getByRole('button', { name: /Nueva Oferta/i }));
+        await user.type(screen.getByPlaceholderText('Ej: Operario de Planta'), 'Biólogo Marino');
+        await user.type(screen.getByPlaceholderText(/Resumen del rol/i), 'Monitoreo ambiental');
+        await user.click(screen.getByRole('button', { name: /Guardar Borrador/i }));
+
         await waitFor(() => {
-            expect(api.patch).toHaveBeenCalledWith('/ofertas/1/estado', null, {
-                params: { activo: false }
-            });
+            expect(api.post).toHaveBeenCalledWith(
+                '/ofertas',
+                expect.objectContaining({
+                    tituloCargo: 'Biólogo Marino',
+                    estado: 'BORRADOR',
+                    estadoActivo: false
+                })
+            );
         });
 
-        // Abrir modal Nueva Oferta y guardar
+        // Crear como Publicada
         await user.click(screen.getByRole('button', { name: /Nueva Oferta/i }));
         await user.type(screen.getByPlaceholderText('Ej: Operario de Planta'), 'Analista QA');
         await user.type(screen.getByPlaceholderText(/Resumen del rol/i), 'Pruebas automatizadas');
@@ -63,9 +143,35 @@ describe('GestionOfertas', () => {
                 '/ofertas',
                 expect.objectContaining({
                     tituloCargo: 'Analista QA',
-                    descripcion: 'Pruebas automatizadas'
+                    estado: 'PUBLICADA',
+                    estadoActivo: true
                 })
             );
+        });
+    });
+
+    it('permite transicionar entre Borrador, Publicada y Cerrada desde la tabla', async () => {
+        const user = userEvent.setup();
+        api.patch.mockResolvedValue({ data: {} });
+
+        render(<GestionOfertas />);
+        expect(await screen.findByText('Operario de Planta')).toBeInTheDocument();
+
+        // Publicar un Borrador con el botón rápido
+        await user.click(screen.getByRole('button', { name: 'Publicar' }));
+        await waitFor(() => {
+            expect(api.patch).toHaveBeenCalledWith('/ofertas/2/estado', null, {
+                params: { activo: true, estado: 'PUBLICADA' }
+            });
+        });
+
+        // Cambiar estado de Operario de Planta mediante el selector a Cerrada
+        const selectorEstado = screen.getByLabelText('Estado de Operario de Planta');
+        await user.selectOptions(selectorEstado, 'CERRADA');
+        await waitFor(() => {
+            expect(api.patch).toHaveBeenCalledWith('/ofertas/1/estado', null, {
+                params: { activo: false, estado: 'CERRADA' }
+            });
         });
     });
 
@@ -78,7 +184,8 @@ describe('GestionOfertas', () => {
         expect(await screen.findByText('Operario de Planta')).toBeInTheDocument();
 
         // Editar
-        await user.click(screen.getByRole('button', { name: /Editar/i }));
+        const botonesEditar = screen.getAllByRole('button', { name: /Editar/i });
+        await user.click(botonesEditar[0]);
         const inputTitulo = screen.getByDisplayValue('Operario de Planta');
         await user.clear(inputTitulo);
         await user.type(inputTitulo, 'Operario Senior');
@@ -92,7 +199,8 @@ describe('GestionOfertas', () => {
         });
 
         // Eliminar
-        await user.click(screen.getByTitle('Eliminar oferta'));
+        const botonesEliminar = screen.getAllByTitle('Eliminar oferta');
+        await user.click(botonesEliminar[0]);
         expect(await screen.findByText('¿Eliminar oferta laboral?')).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: /Sí, Eliminar/i }));
 
@@ -100,45 +208,20 @@ describe('GestionOfertas', () => {
             expect(api.delete).toHaveBeenCalledWith('/ofertas/1');
         });
     });
-    it('filtra vacantes por búsqueda, familia y estado, y maneja error al guardar', async () => {
+
+    it('maneja errores de API al cargar o guardar sin romper la interfaz', async () => {
         const user = userEvent.setup();
-        api.get.mockResolvedValue({
-            data: [
-                ...ofertasMock,
-                {
-                    id: 2,
-                    tituloCargo: 'Jefe de Centro',
-                    familiaCargo: 'Producción',
-                    descripcion: 'Gestión operativa',
-                    cuposDisponibles: 1,
-                    ubicacion: 'Chiloé',
-                    modalidad: 'Turno',
-                    estadoActivo: false,
-                    rangoSalarial: '$1.800.000',
-                    fechaPublicacion: '2026-11-05T10:00:00'
-                }
-            ]
-        });
+        api.get.mockRejectedValueOnce({ response: { data: { message: 'Fallo de servidor' } } });
 
         render(<GestionOfertas />);
-        expect(await screen.findByText('Operario de Planta')).toBeInTheDocument();
+        expect(await screen.findByText('Fallo de servidor')).toBeInTheDocument();
 
-        // Buscar por texto
-        const inputBuscar = screen.queryByPlaceholderText(/Buscar/i);
-        if (inputBuscar) {
-            await user.type(inputBuscar, 'Chiloé');
-            expect(screen.queryByText('Operario de Planta')).not.toBeInTheDocument();
-            await user.clear(inputBuscar);
-        }
+        api.post.mockRejectedValueOnce({ response: { data: { message: 'No autorizado' } } });
+        await user.click(screen.getByRole('button', { name: /Nueva Oferta/i }));
+        await user.type(screen.getByPlaceholderText('Ej: Operario de Planta'), 'Vacante Test');
+        await user.type(screen.getByPlaceholderText(/Resumen del rol/i), 'Descripción');
+        await user.click(screen.getByRole('button', { name: /Publicar Oferta/i }));
 
-        // Probar selects de filtro (estado / familia)
-        const selects = document.querySelectorAll('select');
-        for (const sel of selects) {
-            if (sel.options.length > 1) {
-                await user.selectOptions(sel, sel.options[1].value);
-                await user.selectOptions(sel, sel.options[0].value);
-            }
-        }
+        expect(await screen.findByText('No autorizado')).toBeInTheDocument();
     });
-
 });

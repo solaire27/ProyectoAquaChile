@@ -1,13 +1,40 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     FiBriefcase, FiPlus, FiEdit2, FiTrash2, FiX,
-    FiToggleLeft, FiToggleRight, FiAlertCircle, FiCheckCircle,
-    FiMapPin, FiInfo
+    FiAlertCircle, FiCheckCircle, FiMapPin, FiInfo,
+    FiFileText, FiLock, FiGlobe, FiSearch
 } from 'react-icons/fi';
 import api from '../services/api';
 
 const FAMILIAS = ['Operativo', 'Administrativo', 'Jefatura', 'Gerencia', 'TI'];
 const MODALIDADES = ['Presencial', 'Híbrida', 'Remota'];
+
+const ESTADOS_OFERTA = {
+    BORRADOR: {
+        key: 'BORRADOR',
+        label: 'Borrador',
+        descripcion: 'Oculta en el portal público mientras se redacta o revisa',
+        bg: 'rgba(245, 158, 11, 0.16)',
+        color: '#fbbf24',
+        border: 'rgba(245, 158, 11, 0.4)'
+    },
+    PUBLICADA: {
+        key: 'PUBLICADA',
+        label: 'Publicada',
+        descripcion: 'Visible y recibiendo postulaciones en el portal público',
+        bg: 'rgba(16, 185, 129, 0.16)',
+        color: '#34d399',
+        border: 'rgba(16, 185, 129, 0.4)'
+    },
+    CERRADA: {
+        key: 'CERRADA',
+        label: 'Cerrada',
+        descripcion: 'Vacante finalizada; oculta en el portal conservando historial',
+        bg: 'rgba(148, 163, 184, 0.16)',
+        color: '#cbd5e1',
+        border: 'rgba(148, 163, 184, 0.35)'
+    }
+};
 
 const estadoInicialForm = {
     tituloCargo: '',
@@ -19,15 +46,21 @@ const estadoInicialForm = {
     funcionesPrincipales: '',
     requisitos: '',
     beneficios: '',
-    rangoSalarial: ''
+    rangoSalarial: '',
+    estado: 'PUBLICADA'
 };
 
 const GestionOfertas = () => {
     const [ofertas, setOfertas] = useState([]);
+    const [estadosLocales, setEstadosLocales] = useState({});
     const [loading, setLoading] = useState(true);
+    const [filtroEstado, setFiltroEstado] = useState('TODAS');
+    const [busqueda, setBusqueda] = useState('');
+
     const [modalOpen, setModalOpen] = useState(false);
     const [editandoId, setEditandoId] = useState(null);
     const [form, setForm] = useState(estadoInicialForm);
+    const [erroresForm, setErroresForm] = useState({});
     const [guardando, setGuardando] = useState(false);
 
     // Modal propio de eliminación + toasts
@@ -45,6 +78,19 @@ const GestionOfertas = () => {
 
     const cerrarToast = (id) => {
         setToasts(prev => prev.filter(t => t.id !== id));
+    };
+
+    const obtenerEstadoEfectivo = (oferta) => {
+        const raw = (oferta?.estado || '').toString().trim().toUpperCase();
+        if (raw === 'BORRADOR' || raw === 'PUBLICADA' || raw === 'CERRADA') {
+            return raw;
+        }
+        if (oferta?.id && estadosLocales[oferta.id]) {
+            const local = estadosLocales[oferta.id];
+            if (oferta.estadoActivo && local === 'PUBLICADA') return 'PUBLICADA';
+            if (!oferta.estadoActivo && (local === 'BORRADOR' || local === 'CERRADA')) return local;
+        }
+        return oferta?.estadoActivo ? 'PUBLICADA' : 'CERRADA';
     };
 
     const cargarOfertas = async () => {
@@ -66,14 +112,39 @@ const GestionOfertas = () => {
         cargarOfertas();
     }, []);
 
+    const conteoEstados = useMemo(() => {
+        const base = { TODAS: ofertas.length, BORRADOR: 0, PUBLICADA: 0, CERRADA: 0 };
+        ofertas.forEach((of) => {
+            const est = obtenerEstadoEfectivo(of);
+            if (base[est] !== undefined) base[est] += 1;
+        });
+        return base;
+    }, [ofertas, estadosLocales]);
+
+    const ofertasFiltradas = useMemo(() => {
+        const q = busqueda.trim().toLowerCase();
+        return ofertas.filter((of) => {
+            const est = obtenerEstadoEfectivo(of);
+            const coincideEstado = filtroEstado === 'TODAS' || est === filtroEstado;
+            const coincideTexto =
+                !q ||
+                (of.tituloCargo || '').toLowerCase().includes(q) ||
+                (of.familiaCargo || '').toLowerCase().includes(q) ||
+                (of.ubicacion || '').toLowerCase().includes(q);
+            return coincideEstado && coincideTexto;
+        });
+    }, [ofertas, filtroEstado, busqueda, estadosLocales]);
+
     const abrirCrear = () => {
         setEditandoId(null);
         setForm(estadoInicialForm);
+        setErroresForm({});
         setModalOpen(true);
     };
 
     const abrirEditar = (oferta) => {
         setEditandoId(oferta.id);
+        setErroresForm({});
         setForm({
             tituloCargo: oferta.tituloCargo || '',
             familiaCargo: oferta.familiaCargo || 'Operativo',
@@ -84,33 +155,95 @@ const GestionOfertas = () => {
             funcionesPrincipales: oferta.funcionesPrincipales || '',
             requisitos: oferta.requisitos || '',
             beneficios: oferta.beneficios || '',
-            rangoSalarial: oferta.rangoSalarial || ''
+            rangoSalarial: oferta.rangoSalarial || '',
+            estado: obtenerEstadoEfectivo(oferta)
         });
         setModalOpen(true);
     };
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
+    const actualizarCampo = (campo, valor) => {
+        setForm(prev => ({ ...prev, [campo]: valor }));
+        if (erroresForm[campo]) {
+            setErroresForm(prev => ({ ...prev, [campo]: '' }));
+        }
+    };
+
+    const validarFormulario = () => {
+        const errores = {};
+        const tituloLimpio = (form.tituloCargo || '').trim();
+        const descripcionLimpia = (form.descripcion || '').trim();
+        const cuposNum = Number(form.cuposDisponibles);
+
+        if (!tituloLimpio) {
+            errores.tituloCargo = 'El título del cargo es obligatorio.';
+        }
+
+        if (!form.estado) {
+            errores.estado = 'Selecciona el estado de la oferta.';
+        }
+
+        if (!form.familiaCargo) {
+            errores.familiaCargo = 'Selecciona una familia de cargo.';
+        }
+
+        if (form.cuposDisponibles === '' || form.cuposDisponibles === null || Number.isNaN(cuposNum)) {
+            errores.cuposDisponibles = 'Ingresa la cantidad de cupos disponibles.';
+        } else if (cuposNum < 0) {
+            errores.cuposDisponibles = 'Los cupos disponibles no pueden ser negativos.';
+        }
+
+        if (!descripcionLimpia) {
+            errores.descripcion = 'La descripción general del cargo es obligatoria.';
+        }
+
+        setErroresForm(errores);
+        return Object.keys(errores).length === 0;
+    };
+
+    const guardarOferta = async (e, estadoOverride = null) => {
+        if (e) e.preventDefault();
+        if (!validarFormulario()) {
+            return;
+        }
+
         setGuardando(true);
 
+        const estadoFinal = estadoOverride || form.estado || 'PUBLICADA';
         const cuposNum = parseInt(form.cuposDisponibles, 10);
         const payload = {
             ...form,
             tituloCargo: form.tituloCargo.trim(),
             ubicacion: form.ubicacion.trim(),
             rangoSalarial: form.rangoSalarial.trim(),
-            cuposDisponibles: Number.isNaN(cuposNum) ? 0 : Math.max(0, cuposNum)
+            cuposDisponibles: Number.isNaN(cuposNum) ? 0 : Math.max(0, cuposNum),
+            estado: estadoFinal,
+            estadoActivo: estadoFinal === 'PUBLICADA'
         };
 
         try {
             if (editandoId) {
                 await api.put(`/ofertas/${editandoId}`, payload);
-                mostrarToast('Oferta actualizada correctamente.', 'success');
+                setEstadosLocales(prev => ({ ...prev, [editandoId]: estadoFinal }));
+                mostrarToast(
+                    `Oferta actualizada (${ESTADOS_OFERTA[estadoFinal]?.label || estadoFinal}).`,
+                    'success'
+                );
             } else {
-                await api.post('/ofertas', payload);
-                mostrarToast('Oferta creada y publicada correctamente.', 'success');
+                const { data } = await api.post('/ofertas', payload);
+                if (data?.id) {
+                    setEstadosLocales(prev => ({ ...prev, [data.id]: estadoFinal }));
+                }
+                mostrarToast(
+                    estadoFinal === 'BORRADOR'
+                        ? 'Oferta guardada como Borrador (oculta en el portal público).'
+                        : estadoFinal === 'CERRADA'
+                            ? 'Oferta registrada en estado Cerrada.'
+                            : 'Oferta creada y publicada correctamente.',
+                    'success'
+                );
             }
             setModalOpen(false);
+            setErroresForm({});
             await cargarOfertas();
         } catch (error) {
             mostrarToast(
@@ -122,18 +255,27 @@ const GestionOfertas = () => {
         }
     };
 
-    const toggleEstado = async (oferta) => {
+    const cambiarEstadoOferta = async (oferta, nuevoEstado) => {
+        const estadoActual = obtenerEstadoEfectivo(oferta);
+        if (estadoActual === nuevoEstado) return;
+
+        const esPublicada = nuevoEstado === 'PUBLICADA';
+
         try {
-            const nuevoEstado = !oferta.estadoActivo;
             await api.patch(`/ofertas/${oferta.id}/estado`, null, {
-                params: { activo: nuevoEstado }
+                params: {
+                    activo: esPublicada,
+                    estado: nuevoEstado
+                }
             });
-            mostrarToast(
-                nuevoEstado
-                    ? `Oferta "${oferta.tituloCargo}" activada en el portal.`
-                    : `Oferta "${oferta.tituloCargo}" cerrada en el portal.`,
-                'info'
-            );
+            setEstadosLocales(prev => ({ ...prev, [oferta.id]: nuevoEstado }));
+
+            const mensajesEstado = {
+                BORRADOR: `Oferta "${oferta.tituloCargo}" movida a Borrador.`,
+                PUBLICADA: `Oferta "${oferta.tituloCargo}" publicada en el portal público.`,
+                CERRADA: `Oferta "${oferta.tituloCargo}" cerrada en el portal.`
+            };
+            mostrarToast(mensajesEstado[nuevoEstado] || 'Estado de oferta actualizado.', 'info');
             await cargarOfertas();
         } catch (error) {
             mostrarToast(
@@ -163,28 +305,84 @@ const GestionOfertas = () => {
         }
     };
 
+    const renderIconoEstado = (estadoKey) => {
+        if (estadoKey === 'PUBLICADA') return <FiGlobe />;
+        if (estadoKey === 'BORRADOR') return <FiFileText />;
+        return <FiLock />;
+    };
+
     return (
         <main className="overview-container">
             <div className="overview-welcome">
                 <div>
                     <h1>Gestión de Ofertas Laborales</h1>
-                    <p>Administra las vacantes activas que se muestran en el portal público de AquaChile.</p>
+                    <p>Administra borradores, publicaciones activas y vacantes cerradas del portal público de AquaChile.</p>
                 </div>
                 <button className="btn-go-board" onClick={abrirCrear}>
                     <FiPlus /> Nueva Oferta
                 </button>
             </div>
 
+            {/* BARRA DE FILTRO POR ESTADO Y BÚSQUEDA */}
+            <section className="kanban-filter-toolbar" style={{ marginBottom: '18px' }}>
+                <div className="toolbar-top-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {[
+                            { key: 'TODAS', label: 'Todas' },
+                            { key: 'PUBLICADA', label: 'Publicadas' },
+                            { key: 'BORRADOR', label: 'Borradores' },
+                            { key: 'CERRADA', label: 'Cerradas' }
+                        ].map((tab) => {
+                            const activo = filtroEstado === tab.key;
+                            return (
+                                <button
+                                    key={tab.key}
+                                    type="button"
+                                    className={`area-filter-pill ${activo ? 'active-all' : ''}`}
+                                    onClick={() => setFiltroEstado(tab.key)}
+                                >
+                                    {tab.label}
+                                    <span className="pill-counter">{conteoEstados[tab.key] ?? 0}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <div className="kanban-search-box">
+                        <FiSearch className="search-icon" />
+                        <input
+                            type="text"
+                            placeholder="Buscar oferta por cargo, área o ubicación..."
+                            value={busqueda}
+                            onChange={(e) => setBusqueda(e.target.value)}
+                        />
+                        {busqueda && (
+                            <button
+                                type="button"
+                                className="clear-input-btn"
+                                onClick={() => setBusqueda('')}
+                            >
+                                <FiX />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            </section>
+
             <section className="recent-candidates-card">
                 <div className="recent-header">
-                    <h3>Vacantes Registradas ({ofertas.length})</h3>
-                    <p>Las ofertas sin cupos o cerradas quedan ocultas en la página pública sin perder su historial.</p>
+                    <h3>Vacantes Registradas ({ofertasFiltradas.length})</h3>
+                    <p>Solo las vacantes en estado <strong>Publicada</strong> (con cupos disponibles) se muestran en el portal público.</p>
                 </div>
 
                 {loading ? (
                     <p className="module-empty-msg">Cargando ofertas...</p>
-                ) : ofertas.length === 0 ? (
-                    <p className="module-empty-msg">No hay ofertas creadas aún. Usa el botón "Nueva Oferta" para publicar la primera.</p>
+                ) : ofertasFiltradas.length === 0 ? (
+                    <p className="module-empty-msg">
+                        {ofertas.length === 0
+                            ? 'No hay ofertas creadas aún. Usa el botón "Nueva Oferta" para crear la primera.'
+                            : 'No hay ofertas que coincidan con el filtro seleccionado.'}
+                    </p>
                 ) : (
                     <div className="table-responsive">
                         <table className="ats-table">
@@ -200,60 +398,128 @@ const GestionOfertas = () => {
                                 </tr>
                             </thead>
                             <tbody>
-                                {ofertas.map(oferta => (
-                                    <tr key={oferta.id}>
-                                        <td>
-                                            <div className="candidate-strong">{oferta.tituloCargo}</div>
-                                            <div className="candidate-sub">
-                                                {oferta.rangoSalarial ? `💰 ${oferta.rangoSalarial} · ` : ''}
-                                                {oferta.descripcion?.length > 60
-                                                    ? `${oferta.descripcion.substring(0, 60)}...`
-                                                    : oferta.descripcion}
-                                            </div>
-                                        </td>
-                                        <td>
-                                            <span className="trello-label-pill small" style={{ backgroundColor: '#0284c7', color: '#e0f2fe' }}>
-                                                {oferta.familiaCargo}
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <div className="candidate-strong" style={{ fontSize: '13px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                <FiMapPin /> {oferta.ubicacion || 'Puerto Montt'}
-                                            </div>
-                                            <div className="candidate-sub">{oferta.modalidad || 'Presencial'}</div>
-                                        </td>
-                                        <td><strong>{oferta.cuposDisponibles}</strong></td>
-                                        <td>
-                                            <button
-                                                className={`status-toggle-btn ${oferta.estadoActivo ? 'is-active' : 'is-inactive'}`}
-                                                onClick={() => toggleEstado(oferta)}
-                                                title="Clic para activar o desactivar"
-                                            >
-                                                {oferta.estadoActivo ? <FiToggleRight /> : <FiToggleLeft />}
-                                                {oferta.estadoActivo ? 'Activa' : 'Cerrada'}
-                                            </button>
-                                        </td>
-                                        <td>
-                                            {oferta.fechaPublicacion
-                                                ? new Date(oferta.fechaPublicacion).toLocaleDateString('es-CL')
-                                                : 'Reciente'}
-                                        </td>
-                                        <td>
-                                            <div className="table-action-group">
-                                                <button className="btn-table-view" onClick={() => abrirEditar(oferta)}>
-                                                    <FiEdit2 /> Editar
-                                                </button>
-                                                <button
-                                                    className="btn-table-danger"
-                                                    onClick={() => setEliminarModal({ isOpen: true, oferta })}
-                                                    title="Eliminar oferta"
-                                                >
-                                                    <FiTrash2 />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
+                                {ofertasFiltradas.map(oferta => {
+                                    const estadoKey = obtenerEstadoEfectivo(oferta);
+                                    const cfgEstado = ESTADOS_OFERTA[estadoKey] || ESTADOS_OFERTA.CERRADA;
+
+                                    return (
+                                        <tr key={oferta.id}>
+                                            <td>
+                                                <div className="candidate-strong">{oferta.tituloCargo}</div>
+                                                <div className="candidate-sub">
+                                                    {oferta.rangoSalarial ? `💰 ${oferta.rangoSalarial} · ` : ''}
+                                                    {oferta.descripcion?.length > 60
+                                                        ? `${oferta.descripcion.substring(0, 60)}...`
+                                                        : oferta.descripcion}
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <span className="trello-label-pill small" style={{ backgroundColor: '#0284c7', color: '#e0f2fe' }}>
+                                                    {oferta.familiaCargo}
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <div className="candidate-strong" style={{ fontSize: '13px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                    <FiMapPin /> {oferta.ubicacion || 'Puerto Montt'}
+                                                </div>
+                                                <div className="candidate-sub">{oferta.modalidad || 'Presencial'}</div>
+                                            </td>
+                                            <td><strong>{oferta.cuposDisponibles}</strong></td>
+                                            <td>
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start' }}>
+                                                    <span
+                                                        style={{
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: '5px',
+                                                            padding: '3px 10px',
+                                                            borderRadius: '999px',
+                                                            fontSize: '12px',
+                                                            fontWeight: 700,
+                                                            backgroundColor: cfgEstado.bg,
+                                                            color: cfgEstado.color,
+                                                            border: `1px solid ${cfgEstado.border}`
+                                                        }}
+                                                        title={cfgEstado.descripcion}
+                                                    >
+                                                        {renderIconoEstado(estadoKey)}
+                                                        {cfgEstado.label}
+                                                    </span>
+
+                                                    <select
+                                                        aria-label={`Estado de ${oferta.tituloCargo}`}
+                                                        value={estadoKey}
+                                                        onChange={(e) => cambiarEstadoOferta(oferta, e.target.value)}
+                                                        style={{
+                                                            fontSize: '11.5px',
+                                                            padding: '3px 8px',
+                                                            borderRadius: '6px',
+                                                            backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                                                            color: '#e2e8f0',
+                                                            border: '1px solid rgba(148, 163, 184, 0.3)',
+                                                            cursor: 'pointer'
+                                                        }}
+                                                    >
+                                                        <option value="BORRADOR">Borrador</option>
+                                                        <option value="PUBLICADA">Publicada</option>
+                                                        <option value="CERRADA">Cerrada</option>
+                                                    </select>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                {oferta.fechaPublicacion
+                                                    ? new Date(oferta.fechaPublicacion).toLocaleDateString('es-CL')
+                                                    : 'Reciente'}
+                                            </td>
+                                            <td>
+                                                <div className="table-action-group">
+                                                    {estadoKey === 'BORRADOR' && (
+                                                        <button
+                                                            type="button"
+                                                            className="btn-table-view"
+                                                            onClick={() => cambiarEstadoOferta(oferta, 'PUBLICADA')}
+                                                        >
+                                                            <FiGlobe /> Publicar
+                                                        </button>
+                                                    )}
+                                                    {estadoKey === 'PUBLICADA' && (
+                                                        <button
+                                                            type="button"
+                                                            className="btn-table-view"
+                                                            onClick={() => cambiarEstadoOferta(oferta, 'CERRADA')}
+                                                        >
+                                                            <FiLock /> Cerrar
+                                                        </button>
+                                                    )}
+                                                    {estadoKey === 'CERRADA' && (
+                                                        <button
+                                                            type="button"
+                                                            className="btn-table-view"
+                                                            onClick={() => cambiarEstadoOferta(oferta, 'PUBLICADA')}
+                                                        >
+                                                            <FiGlobe /> Republicar
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        className="btn-table-view"
+                                                        onClick={() => abrirEditar(oferta)}
+                                                    >
+                                                        <FiEdit2 /> Editar
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-table-danger"
+                                                        onClick={() => setEliminarModal({ isOpen: true, oferta })}
+                                                        title="Eliminar oferta"
+                                                    >
+                                                        <FiTrash2 />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
@@ -273,7 +539,7 @@ const GestionOfertas = () => {
                                 <div className="create-icon-badge"><FiBriefcase /></div>
                                 <div>
                                     <h3>{editandoId ? 'Editar Oferta Laboral' : 'Nueva Oferta Laboral'}</h3>
-                                    <p>Completa todos los detalles de la vacante para el portal público.</p>
+                                    <p>Define los detalles de la vacante y su estado de publicación.</p>
                                 </div>
                             </div>
                             <button className="trello-modal-close" onClick={() => setModalOpen(false)}>
@@ -281,57 +547,103 @@ const GestionOfertas = () => {
                             </button>
                         </div>
 
-                        <form onSubmit={handleSubmit} className="create-modal-form">
-                            <div className="create-field">
-                                <label>Título del Cargo <span>*</span></label>
-                                <input
-                                    type="text"
-                                    value={form.tituloCargo}
-                                    onChange={(e) => setForm({ ...form, tituloCargo: e.target.value })}
-                                    placeholder="Ej: Operario de Planta"
-                                    required
-                                />
+                        <form onSubmit={(e) => guardarOferta(e)} className="create-modal-form" noValidate>
+                            <div className="create-form-grid-2">
+                                <div className="create-field">
+                                    <label htmlFor="oferta-titulo">Título del Cargo <span>*</span></label>
+                                    <input
+                                        id="oferta-titulo"
+                                        type="text"
+                                        value={form.tituloCargo}
+                                        onChange={(e) => actualizarCampo('tituloCargo', e.target.value)}
+                                        placeholder="Ej: Operario de Planta"
+                                        className={erroresForm.tituloCargo ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresForm.tituloCargo)}
+                                    />
+                                    {erroresForm.tituloCargo && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresForm.tituloCargo}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="create-field">
+                                    <label htmlFor="oferta-estado">Estado de la Oferta <span>*</span></label>
+                                    <select
+                                        id="oferta-estado"
+                                        aria-label="Estado de la Oferta"
+                                        value={form.estado}
+                                        onChange={(e) => actualizarCampo('estado', e.target.value)}
+                                        className={erroresForm.estado ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresForm.estado)}
+                                    >
+                                        <option value="BORRADOR">Borrador (Oculta en portal)</option>
+                                        <option value="PUBLICADA">Publicada (Visible en portal)</option>
+                                        <option value="CERRADA">Cerrada (Sin recepción)</option>
+                                    </select>
+                                    {erroresForm.estado && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresForm.estado}
+                                        </span>
+                                    )}
+                                </div>
                             </div>
 
                             <div className="create-form-grid-2">
                                 <div className="create-field">
-                                    <label>Familia de Cargo <span>*</span></label>
+                                    <label htmlFor="oferta-familia">Familia de Cargo <span>*</span></label>
                                     <select
+                                        id="oferta-familia"
                                         value={form.familiaCargo}
-                                        onChange={(e) => setForm({ ...form, familiaCargo: e.target.value })}
+                                        onChange={(e) => actualizarCampo('familiaCargo', e.target.value)}
+                                        className={erroresForm.familiaCargo ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresForm.familiaCargo)}
                                     >
                                         {FAMILIAS.map(fam => (
                                             <option key={fam} value={fam}>{fam}</option>
                                         ))}
                                     </select>
+                                    {erroresForm.familiaCargo && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresForm.familiaCargo}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="create-field">
-                                    <label>Cupos Disponibles <span>*</span></label>
+                                    <label htmlFor="oferta-cupos">Cupos Disponibles <span>*</span></label>
                                     <input
+                                        id="oferta-cupos"
                                         type="number"
                                         min="0"
                                         value={form.cuposDisponibles}
-                                        onChange={(e) => setForm({ ...form, cuposDisponibles: e.target.value })}
-                                        required
+                                        onChange={(e) => actualizarCampo('cuposDisponibles', e.target.value)}
+                                        className={erroresForm.cuposDisponibles ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresForm.cuposDisponibles)}
                                     />
+                                    {erroresForm.cuposDisponibles && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresForm.cuposDisponibles}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
                             <div className="create-form-grid-2">
                                 <div className="create-field">
-                                    <label>Ubicación</label>
+                                    <label htmlFor="oferta-ubicacion">Ubicación</label>
                                     <input
+                                        id="oferta-ubicacion"
                                         type="text"
                                         value={form.ubicacion}
-                                        onChange={(e) => setForm({ ...form, ubicacion: e.target.value })}
+                                        onChange={(e) => actualizarCampo('ubicacion', e.target.value)}
                                         placeholder="Ej: Puerto Montt, Región de Los Lagos"
                                     />
                                 </div>
                                 <div className="create-field">
-                                    <label>Modalidad</label>
+                                    <label htmlFor="oferta-modalidad">Modalidad</label>
                                     <select
+                                        id="oferta-modalidad"
                                         value={form.modalidad}
-                                        onChange={(e) => setForm({ ...form, modalidad: e.target.value })}
+                                        onChange={(e) => actualizarCampo('modalidad', e.target.value)}
                                     >
                                         {MODALIDADES.map(mod => (
                                             <option key={mod} value={mod}>{mod}</option>
@@ -341,52 +653,63 @@ const GestionOfertas = () => {
                             </div>
 
                             <div className="create-field">
-                                <label>Rango Salarial (Opcional)</label>
+                                <label htmlFor="oferta-salario">Rango Salarial (Opcional)</label>
                                 <input
+                                    id="oferta-salario"
                                     type="text"
                                     value={form.rangoSalarial}
-                                    onChange={(e) => setForm({ ...form, rangoSalarial: e.target.value })}
+                                    onChange={(e) => actualizarCampo('rangoSalarial', e.target.value)}
                                     placeholder="Ej: $750.000 - $900.000 líquido / Acorde al mercado"
                                 />
                             </div>
 
                             <div className="create-field">
-                                <label>Descripción General <span>*</span></label>
+                                <label htmlFor="oferta-descripcion">Descripción General <span>*</span></label>
                                 <textarea
+                                    id="oferta-descripcion"
                                     rows="3"
                                     value={form.descripcion}
-                                    onChange={(e) => setForm({ ...form, descripcion: e.target.value })}
+                                    onChange={(e) => actualizarCampo('descripcion', e.target.value)}
                                     placeholder="Resumen del rol y propósito del cargo dentro de AquaChile..."
-                                    required
+                                    className={erroresForm.descripcion ? 'field-input-error' : ''}
+                                    aria-invalid={Boolean(erroresForm.descripcion)}
                                 />
+                                {erroresForm.descripcion && (
+                                    <span className="field-inline-error" role="alert">
+                                        <FiAlertCircle /> {erroresForm.descripcion}
+                                    </span>
+                                )}
                             </div>
 
                             <div className="create-field">
-                                <label>Funciones Principales</label>
+                                <label htmlFor="oferta-funciones">Funciones Principales</label>
                                 <textarea
+                                    id="oferta-funciones"
                                     rows="3"
                                     value={form.funcionesPrincipales}
-                                    onChange={(e) => setForm({ ...form, funcionesPrincipales: e.target.value })}
+                                    onChange={(e) => actualizarCampo('funcionesPrincipales', e.target.value)}
                                     placeholder="Detalla las responsabilidades diarias del puesto..."
                                 />
                             </div>
 
                             <div className="create-form-grid-2">
                                 <div className="create-field">
-                                    <label>Requisitos</label>
+                                    <label htmlFor="oferta-requisitos">Requisitos</label>
                                     <textarea
+                                        id="oferta-requisitos"
                                         rows="3"
                                         value={form.requisitos}
-                                        onChange={(e) => setForm({ ...form, requisitos: e.target.value })}
+                                        onChange={(e) => actualizarCampo('requisitos', e.target.value)}
                                         placeholder="Formación, experiencia mínima, licencias o certificaciones..."
                                     />
                                 </div>
                                 <div className="create-field">
-                                    <label>Beneficios</label>
+                                    <label htmlFor="oferta-beneficios">Beneficios</label>
                                     <textarea
+                                        id="oferta-beneficios"
                                         rows="3"
                                         value={form.beneficios}
-                                        onChange={(e) => setForm({ ...form, beneficios: e.target.value })}
+                                        onChange={(e) => actualizarCampo('beneficios', e.target.value)}
                                         placeholder="Buses de acercamiento, casino, seguro complementario, bonos..."
                                     />
                                 </div>
@@ -396,8 +719,26 @@ const GestionOfertas = () => {
                                 <button type="button" className="btn-cancelar" onClick={() => setModalOpen(false)}>
                                     Cancelar
                                 </button>
+                                {!editandoId && (
+                                    <button
+                                        type="button"
+                                        className="btn-table-view"
+                                        disabled={guardando}
+                                        onClick={() => guardarOferta(null, 'BORRADOR')}
+                                    >
+                                        <FiFileText /> Guardar Borrador
+                                    </button>
+                                )}
                                 <button type="submit" className="btn-guardar-modern" disabled={guardando}>
-                                    {guardando ? 'Guardando...' : editandoId ? 'Guardar Cambios' : 'Publicar Oferta'}
+                                    {guardando
+                                        ? 'Guardando...'
+                                        : editandoId
+                                            ? 'Guardar Cambios'
+                                            : form.estado === 'BORRADOR'
+                                                ? 'Guardar como Borrador'
+                                                : form.estado === 'CERRADA'
+                                                    ? 'Guardar como Cerrada'
+                                                    : 'Publicar Oferta'}
                                 </button>
                             </div>
                         </form>

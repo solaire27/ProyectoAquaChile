@@ -40,6 +40,10 @@ const solicitudesMock = [
     {
         id: 50,
         candidatoId: 1,
+        nombreCandidato: 'Camila Soto',
+        rutCandidato: '18765432-1',
+        cargo: 'Operario de Planta',
+        familiaCargo: 'Operativo',
         estado: 'FINALIZADA',
         resultadoEvaluacion: 'Apto',
         fechaSolicitud: new Date().toISOString()
@@ -49,7 +53,18 @@ const solicitudesMock = [
 describe('DirectorioCandidatos', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        api.get.mockResolvedValue({ data: candidatosMock });
+        api.get.mockImplementation((url) => {
+            if (url === '/candidatos') {
+                return Promise.resolve({ data: candidatosMock });
+            }
+            if (url.includes('/bitacora')) {
+                return Promise.resolve({ data: [] });
+            }
+            if (url.includes('/carpeta-zip')) {
+                return Promise.resolve({ data: new Blob(['zip'], { type: 'application/zip' }) });
+            }
+            return Promise.resolve({ data: [] });
+        });
         api.put.mockResolvedValue({ data: {} });
     });
 
@@ -113,13 +128,81 @@ describe('DirectorioCandidatos', () => {
         });
     });
 
+    it('muestra validaciones inline por campo al editar un candidato con datos vacíos o inválidos', async () => {
+        const user = userEvent.setup();
+
+        render(
+            <DirectorioCandidatos
+                obtenerIniciales={(n) => n.slice(0, 2).toUpperCase()}
+                solicitudes={solicitudesMock}
+                areasDisponibles={['Operativo', 'TI']}
+            />
+        );
+
+        expect(await screen.findByText('Pedro Tapia')).toBeInTheDocument();
+
+        // Pedro Tapia tiene fechaNacimiento: null
+        const botonesEditar = screen.getAllByRole('button', { name: /Editar/i });
+        await user.click(botonesEditar[1]);
+
+        expect(await screen.findByText(/Editar Candidato #2/i)).toBeInTheDocument();
+
+        const inputRut = screen.getByLabelText(/RUT/i);
+        const inputCorreo = screen.getByLabelText(/Correo Electrónico/i);
+        const inputTelefono = screen.getByLabelText(/Teléfono/i);
+
+        await user.clear(inputRut);
+        await user.type(inputRut, '16.543.210-K');
+        await user.clear(inputCorreo);
+        await user.type(inputCorreo, 'correo-malo');
+        await user.type(inputTelefono, '12');
+
+        await user.click(screen.getByRole('button', { name: /Guardar Cambios/i }));
+
+        expect(screen.getByText(/Formato inválido sin puntos y con guion/i)).toBeInTheDocument();
+        expect(screen.getByText(/Ingresa un correo electrónico válido/i)).toBeInTheDocument();
+        expect(screen.getByText(/Formato inválido \(Ej: \+56912345678\)/i)).toBeInTheDocument();
+        expect(screen.getByText(/La fecha de nacimiento es obligatoria/i)).toBeInTheDocument();
+        expect(api.put).not.toHaveBeenCalled();
+    });
+
+    it('abre la carpeta consolidada del postulante y permite descargarla', async () => {
+        const user = userEvent.setup();
+        global.URL.createObjectURL = vi.fn(() => 'blob:zip-url');
+        global.URL.revokeObjectURL = vi.fn();
+
+        render(
+            <DirectorioCandidatos
+                obtenerIniciales={(n) => n.slice(0, 2).toUpperCase()}
+                solicitudes={solicitudesMock}
+                areasDisponibles={['Operativo', 'TI']}
+            />
+        );
+
+        expect(await screen.findByText('Camila Soto')).toBeInTheDocument();
+
+        const botonesCarpeta = screen.getAllByRole('button', { name: /Ver Carpeta/i });
+        await user.click(botonesCarpeta[0]);
+
+        expect(await screen.findByText(/Carpeta del Postulante/i)).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /Descargar Carpeta Completa/i }));
+
+        await waitFor(() => {
+            expect(api.get).toHaveBeenCalledWith('/candidatos/1/carpeta-zip', {
+                responseType: 'blob'
+            });
+        });
+    });
+
     it('muestra banner de error si falla la carga inicial', async () => {
-        api.get.mockRejectedValue({ response: { data: { message: 'Error de red' } } });
+        api.get.mockRejectedValueOnce({ response: { data: { message: 'Error de red' } } });
 
         render(<DirectorioCandidatos obtenerIniciales={() => 'AC'} />);
         expect(await screen.findByText('Error de red')).toBeInTheDocument();
     });
-    it('cubre exportación CSV, filtros de Semana/Mes, historial/detalle de candidato y error al editar', async () => {
+
+    it('cubre filtros de Semana/Mes, apertura de carpeta y error al editar', async () => {
         const user = userEvent.setup();
         const createObjectURLMock = vi.fn(() => 'blob:mock-url');
         const revokeObjectURLMock = vi.fn();
@@ -136,21 +219,12 @@ describe('DirectorioCandidatos', () => {
 
         expect(await screen.findByText('Camila Soto')).toBeInTheDocument();
 
-        // 1. Probar filtros de fecha Semana y Mes
-        const btnSemana = screen.queryByRole('button', { name: 'Semana' });
+        const btnSemana = screen.queryByRole('button', { name: /Últimos 7 días/i });
         if (btnSemana) await user.click(btnSemana);
-        const btnMes = screen.queryByRole('button', { name: 'Mes' });
+        const btnMes = screen.queryByRole('button', { name: /Este mes/i });
         if (btnMes) await user.click(btnMes);
         await user.click(screen.getByRole('button', { name: 'Todas' }));
 
-        // 2. Exportar CSV
-        const btnExportar = screen.queryByRole('button', { name: /Exportar CSV|Exportar/i });
-        if (btnExportar) {
-            await user.click(btnExportar);
-            expect(createObjectURLMock).toHaveBeenCalled();
-        }
-
-        // 3. Abrir detalle / historial del candidato si existe botón o clic en fila
         const btnVer = screen.queryAllByRole('button', { name: /Ver|Historial|Detalle/i })[0];
         if (btnVer) {
             await user.click(btnVer);
@@ -158,8 +232,7 @@ describe('DirectorioCandidatos', () => {
             if (btnCerrar) await user.click(btnCerrar);
         }
 
-        // 4. Simular error del backend al editar candidato
-        api.put.mockRejectedValueOnce({ response: { data: { error: 'RUT duplicado' } } });
+        api.put.mockRejectedValueOnce({ response: { data: { message: 'RUT duplicado' } } });
         const botonesEditar = screen.getAllByRole('button', { name: /Editar/i });
         await user.click(botonesEditar[0]);
         await user.click(screen.getByRole('button', { name: /Guardar Cambios/i }));
@@ -167,5 +240,4 @@ describe('DirectorioCandidatos', () => {
         const btnCancelar = screen.queryByRole('button', { name: /Cancelar/i });
         if (btnCancelar) await user.click(btnCancelar);
     });
-
 });

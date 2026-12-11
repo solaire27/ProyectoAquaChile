@@ -1,11 +1,117 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
     FiTrello, FiUsers, FiActivity, FiCheckCircle,
     FiCpu, FiBriefcase, FiAward, FiAlertTriangle,
     FiClock, FiUserCheck, FiSearch, FiBarChart2,
-    FiAlertCircle, FiArrowRight, FiTrendingUp
+    FiAlertCircle, FiArrowRight, FiTrendingUp, FiCalendar
 } from 'react-icons/fi';
 import { analizarEstadoIa } from '../utils/iaHelper';
+
+const SLA_DIAS_POR_ETAPA = {
+    NUEVA_POSTULACION: 2,
+    PENDIENTE: 3,
+    EN_PROCESO: 5
+};
+
+const MS_POR_DIA = 86400000;
+
+export const calcularEstadoPlazo = (sol, ahora = new Date()) => {
+    if (!sol || sol.estado === 'FINALIZADA') {
+        return {
+            nivel: 'FINALIZADA',
+            diasTranscurridos: 0,
+            diasLimite: 0,
+            diasAtraso: 0,
+            diasRestantes: null,
+            etiqueta: 'Finalizada'
+        };
+    }
+
+    const fechaInicio = sol.fechaSolicitud ? new Date(sol.fechaSolicitud) : ahora;
+    const msTranscurridos = Math.max(0, ahora.getTime() - fechaInicio.getTime());
+    const diasTranscurridos = Math.floor(msTranscurridos / MS_POR_DIA);
+
+    if (sol.fechaLimite) {
+        const limite = new Date(sol.fechaLimite);
+        const diffMs = limite.getTime() - ahora.getTime();
+        if (diffMs < 0) {
+            const diasAtraso = Math.max(1, Math.ceil(Math.abs(diffMs) / MS_POR_DIA));
+            return {
+                nivel: 'ATRASADA',
+                diasTranscurridos,
+                diasLimite: null,
+                diasAtraso,
+                diasRestantes: 0,
+                etiqueta: `Atrasada (${diasAtraso} ${diasAtraso === 1 ? 'día' : 'días'})`
+            };
+        }
+        const diasRestantes = Math.ceil(diffMs / MS_POR_DIA);
+        if (diasRestantes <= 1) {
+            return {
+                nivel: 'POR_VENCER',
+                diasTranscurridos,
+                diasLimite: null,
+                diasAtraso: 0,
+                diasRestantes,
+                etiqueta: diasRestantes === 0 ? 'Vence hoy' : 'Vence en 1 día'
+            };
+        }
+        return {
+            nivel: 'EN_PLAZO',
+            diasTranscurridos,
+            diasLimite: null,
+            diasAtraso: 0,
+            diasRestantes,
+            etiqueta: `En plazo (${diasRestantes} d restantes)`
+        };
+    }
+
+    const diasLimite = SLA_DIAS_POR_ETAPA[sol.estado] ?? 3;
+    const fechaVencimiento = new Date(fechaInicio.getTime() + diasLimite * MS_POR_DIA);
+    const diffMs = fechaVencimiento.getTime() - ahora.getTime();
+
+    // Si está en evaluación y la entrevista ya pasó hace más de 24h sin cerrarse, también se marca atrasada
+    const entrevistaVencidaMs =
+        sol.estado === 'EN_PROCESO' && sol.fechaEntrevista
+            ? ahora.getTime() - new Date(sol.fechaEntrevista).getTime()
+            : 0;
+
+    if (diffMs < 0 || entrevistaVencidaMs > MS_POR_DIA) {
+        const atrasoPorSla = diffMs < 0 ? Math.max(1, Math.ceil(Math.abs(diffMs) / MS_POR_DIA)) : 0;
+        const atrasoPorEntrevista =
+            entrevistaVencidaMs > MS_POR_DIA ? Math.floor(entrevistaVencidaMs / MS_POR_DIA) : 0;
+        const diasAtraso = Math.max(1, atrasoPorSla, atrasoPorEntrevista);
+        return {
+            nivel: 'ATRASADA',
+            diasTranscurridos,
+            diasLimite,
+            diasAtraso,
+            diasRestantes: 0,
+            etiqueta: `Atrasada (${diasAtraso} ${diasAtraso === 1 ? 'día' : 'días'})`
+        };
+    }
+
+    const diasRestantes = Math.ceil(diffMs / MS_POR_DIA);
+    if (diasRestantes <= 1) {
+        return {
+            nivel: 'POR_VENCER',
+            diasTranscurridos,
+            diasLimite,
+            diasAtraso: 0,
+            diasRestantes,
+            etiqueta: diasRestantes === 0 ? 'Vence hoy' : 'Vence en 1 día'
+        };
+    }
+
+    return {
+        nivel: 'EN_PLAZO',
+        diasTranscurridos,
+        diasLimite,
+        diasAtraso: 0,
+        diasRestantes,
+        etiqueta: `En plazo (${diasRestantes} d restantes)`
+    };
+};
 
 const obtenerEstadoCarga = (cargaActiva) => {
     if (cargaActiva === 0) return { label: 'Disponible', clase: 'load-free' };
@@ -116,11 +222,16 @@ const MetricasPsicologo = ({
     onIrABandeja,
     onSeleccionarSolicitud
 }) => {
-    const [subVista, setSubVista] = useState('general'); // 'general' | 'equipo'
+    const [subVista, setSubVista] = useState('general'); // 'general' | 'plazos' | 'equipo'
     const [busquedaPsi, setBusquedaPsi] = useState('');
     const [ordenPsi, setOrdenPsi] = useState('carga'); // 'carga' | 'finalizadas' | 'tasa' | 'nombre'
     const [filtroFechaTabla, setFiltroFechaTabla] = useState('TODAS');
     const [mostrarTodosTabla, setMostrarTodosTabla] = useState(false);
+
+    // Filtros de la subvista Plazos y Atrasados
+    const [filtroNivelPlazo, setFiltroNivelPlazo] = useState('TODAS'); // 'TODAS' | 'ATRASADA' | 'POR_VENCER' | 'EN_PLAZO'
+    const [filtroEtapaPlazo, setFiltroEtapaPlazo] = useState('TODAS');
+    const [busquedaPlazo, setBusquedaPlazo] = useState('');
 
     const cumpleFecha = (fechaIso, rango) => {
         if (rango === 'TODAS' || !fechaIso) return true;
@@ -152,6 +263,63 @@ const MetricasPsicologo = ({
     const totalEnProceso = solicitudes.filter(s => s.estado === 'EN_PROCESO').length;
     const totalFinalizadas = solicitudes.filter(s => s.estado === 'FINALIZADA').length;
     const tasaFinalizacion = totalSolicitudes > 0 ? Math.round((totalFinalizadas / totalSolicitudes) * 100) : 0;
+
+    // Análisis de plazos sobre postulaciones activas (no finalizadas)
+    const analisisPlazos = useMemo(() => {
+        const ahora = new Date();
+        const activas = solicitudes
+            .filter(s => s.estado !== 'FINALIZADA')
+            .map(sol => ({
+                sol,
+                plazo: calcularEstadoPlazo(sol, ahora)
+            }));
+
+        const prioridad = { ATRASADA: 0, POR_VENCER: 1, EN_PLAZO: 2 };
+        activas.sort((a, b) => {
+            const pA = prioridad[a.plazo.nivel] ?? 3;
+            const pB = prioridad[b.plazo.nivel] ?? 3;
+            if (pA !== pB) return pA - pB;
+            if (a.plazo.nivel === 'ATRASADA') {
+                return b.plazo.diasAtraso - a.plazo.diasAtraso;
+            }
+            return (a.plazo.diasRestantes ?? 99) - (b.plazo.diasRestantes ?? 99);
+        });
+
+        const atrasadas = activas.filter(item => item.plazo.nivel === 'ATRASADA');
+        const porVencer = activas.filter(item => item.plazo.nivel === 'POR_VENCER');
+        const enPlazo = activas.filter(item => item.plazo.nivel === 'EN_PLAZO');
+
+        const promedioDiasActivas =
+            activas.length > 0
+                ? Math.round(
+                      activas.reduce((acc, item) => acc + item.plazo.diasTranscurridos, 0) /
+                          activas.length
+                  )
+                : 0;
+
+        return {
+            activas,
+            atrasadas,
+            porVencer,
+            enPlazo,
+            promedioDiasActivas
+        };
+    }, [solicitudes]);
+
+    const plazosFiltrados = useMemo(() => {
+        const q = busquedaPlazo.trim().toLowerCase();
+        return analisisPlazos.activas.filter(({ sol, plazo }) => {
+            const okNivel = filtroNivelPlazo === 'TODAS' || plazo.nivel === filtroNivelPlazo;
+            const okEtapa = filtroEtapaPlazo === 'TODAS' || sol.estado === filtroEtapaPlazo;
+            const okTexto =
+                !q ||
+                (sol.nombreCandidato || '').toLowerCase().includes(q) ||
+                (sol.cargo || '').toLowerCase().includes(q) ||
+                (sol.nombreResponsable || '').toLowerCase().includes(q) ||
+                `#sol-${sol.id}`.includes(q);
+            return okNivel && okEtapa && okTexto;
+        });
+    }, [analisisPlazos.activas, filtroNivelPlazo, filtroEtapaPlazo, busquedaPlazo]);
 
     const conIaExitosa = solicitudes.filter(
         s => (s.estado === 'PENDIENTE' || s.estado === 'EN_PROCESO' || s.estado === 'FINALIZADA') &&
@@ -199,21 +367,89 @@ const MetricasPsicologo = ({
         ...listaPsicologos.map(p => (p.totalAsignadas || 0))
     );
 
+    const renderBadgePlazo = (plazo) => {
+        if (plazo.nivel === 'ATRASADA') {
+            return (
+                <span
+                    className="plazo-badge plazo-atrasada"
+                    style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                        color: '#fca5a5',
+                        border: '1px solid rgba(239, 68, 68, 0.45)'
+                    }}
+                >
+                    <FiAlertTriangle /> {plazo.etiqueta}
+                </span>
+            );
+        }
+        if (plazo.nivel === 'POR_VENCER') {
+            return (
+                <span
+                    className="plazo-badge plazo-por-vencer"
+                    style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                        color: '#fcd34d',
+                        border: '1px solid rgba(245, 158, 11, 0.45)'
+                    }}
+                >
+                    <FiClock /> {plazo.etiqueta}
+                </span>
+            );
+        }
+        return (
+            <span
+                className="plazo-badge plazo-en-plazo"
+                style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                    color: '#6ee7b7',
+                    border: '1px solid rgba(16, 185, 129, 0.4)'
+                }}
+            >
+                <FiCheckCircle /> {plazo.etiqueta}
+            </span>
+        );
+    };
+
     return (
         <main className="overview-container">
-            {/* CABECERA PRINCIPAL + SELECTOR DE SUBVISTAS PARA ADMIN / ANALISTA */}
+            {/* CABECERA PRINCIPAL + SELECTOR DE SUBVISTAS */}
             <div className="overview-welcome-pro">
                 <div className="welcome-top-row">
                     <div>
                         <h1>
                             {subVista === 'equipo' && esAdmin
                                 ? 'Rendimiento del Equipo de Psicólogos'
-                                : 'Panel de Control de Selección'}
+                                : subVista === 'plazos'
+                                    ? 'Control de Plazos y Postulaciones Atrasadas'
+                                    : 'Panel de Control de Selección'}
                         </h1>
                         <p>
                             {subVista === 'equipo' && esAdmin
                                 ? 'Supervisa la distribución de carga laboral, velocidad de cierre y calidad de dictámenes por psicólogo.'
-                                : 'Resumen en tiempo real del flujo de postulaciones, evaluaciones psicológicas y análisis de CV con IA.'}
+                                : subVista === 'plazos'
+                                    ? 'Monitorea el cumplimiento de tiempos SLA por etapa e identifica postulaciones vencidas o próximas a vencer.'
+                                    : 'Resumen en tiempo real del flujo de postulaciones, evaluaciones psicológicas y análisis de CV con IA.'}
                         </p>
                     </div>
                     <button className="btn-go-board" onClick={onIrAlTablero}>
@@ -221,14 +457,31 @@ const MetricasPsicologo = ({
                     </button>
                 </div>
 
-                {esAdmin && (
-                    <div className="metrics-subtabs">
-                        <button
-                            className={`metrics-subtab-btn ${subVista === 'general' ? 'active' : ''}`}
-                            onClick={() => setSubVista('general')}
-                        >
-                            <FiBarChart2 /> Panorama General
-                        </button>
+                <div className="metrics-subtabs">
+                    <button
+                        className={`metrics-subtab-btn ${subVista === 'general' ? 'active' : ''}`}
+                        onClick={() => setSubVista('general')}
+                    >
+                        <FiBarChart2 /> Panorama General
+                    </button>
+
+                    <button
+                        className={`metrics-subtab-btn ${subVista === 'plazos' ? 'active' : ''}`}
+                        onClick={() => setSubVista('plazos')}
+                    >
+                        <FiClock /> Plazos y Atrasados
+                        <span className="subtab-count">{analisisPlazos.activas.length}</span>
+                        {analisisPlazos.atrasadas.length > 0 && (
+                            <span
+                                className="subtab-alert-dot"
+                                title={`${analisisPlazos.atrasadas.length} postulaciones atrasadas`}
+                            >
+                                {analisisPlazos.atrasadas.length} atrasadas
+                            </span>
+                        )}
+                    </button>
+
+                    {esAdmin && (
                         <button
                             className={`metrics-subtab-btn ${subVista === 'equipo' ? 'active' : ''}`}
                             onClick={() => setSubVista('equipo')}
@@ -241,14 +494,14 @@ const MetricasPsicologo = ({
                                 </span>
                             )}
                         </button>
-                    </div>
-                )}
+                    )}
+                </div>
             </div>
 
             {/* =========================================================
                 SUBVISTA A: PANORAMA GENERAL
                ========================================================= */}
-            {(subVista === 'general' || !esAdmin) && (
+            {subVista === 'general' && (
                 <>
                     <section className="kpi-grid">
                         <div className="kpi-card">
@@ -288,6 +541,61 @@ const MetricasPsicologo = ({
                                         ? `${conErrorIa} con error al procesar`
                                         : 'Análisis exitosos de Gemini'}
                                 </span>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* TARJETA RESUMEN DE PLAZOS Y ATRASADOS */}
+                    <section className="recent-candidates-card" style={{ marginBottom: '20px' }}>
+                        <div className="recent-header recent-header-flex">
+                            <div>
+                                <h3><FiClock /> Control de Plazos y SLA Activo</h3>
+                                <p>
+                                    Estado de cumplimiento según tiempos objetivo por etapa (Nuevas: 2d · Revisión: 3d · Evaluación: 5d).
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                className="btn-table-view"
+                                onClick={() => setSubVista('plazos')}
+                            >
+                                Ver panel de plazos <FiArrowRight />
+                            </button>
+                        </div>
+
+                        <div className="evaluation-summary-boxes">
+                            <div
+                                className="eval-stat-box no-apto"
+                                style={{ cursor: 'pointer' }}
+                                onClick={() => {
+                                    setFiltroNivelPlazo('ATRASADA');
+                                    setSubVista('plazos');
+                                }}
+                            >
+                                <span className="eval-num">{analisisPlazos.atrasadas.length}</span>
+                                <span className="eval-title">Atrasadas</span>
+                            </div>
+                            <div
+                                className="eval-stat-box obs"
+                                style={{ cursor: 'pointer' }}
+                                onClick={() => {
+                                    setFiltroNivelPlazo('POR_VENCER');
+                                    setSubVista('plazos');
+                                }}
+                            >
+                                <span className="eval-num">{analisisPlazos.porVencer.length}</span>
+                                <span className="eval-title">Por Vencer (≤ 24h)</span>
+                            </div>
+                            <div
+                                className="eval-stat-box apto"
+                                style={{ cursor: 'pointer' }}
+                                onClick={() => {
+                                    setFiltroNivelPlazo('EN_PLAZO');
+                                    setSubVista('plazos');
+                                }}
+                            >
+                                <span className="eval-num">{analisisPlazos.enPlazo.length}</span>
+                                <span className="eval-title">En Plazo</span>
                             </div>
                         </div>
                     </section>
@@ -541,7 +849,214 @@ const MetricasPsicologo = ({
             )}
 
             {/* =========================================================
-                SUBVISTA B: RENDIMIENTO DEL EQUIPO (ADMIN / ANALISTA)
+                SUBVISTA B: PANEL DE PLAZOS Y ATRASADOS
+               ========================================================= */}
+            {subVista === 'plazos' && (
+                <>
+                    {analisisPlazos.atrasadas.length > 0 && (
+                        <div className="unassigned-alert-banner">
+                            <div className="unassigned-alert-left">
+                                <div className="unassigned-icon-circle"><FiAlertTriangle /></div>
+                                <div>
+                                    <h4>
+                                        Atención: {analisisPlazos.atrasadas.length}{' '}
+                                        {analisisPlazos.atrasadas.length === 1
+                                            ? 'postulación supera el plazo SLA esperado'
+                                            : 'postulaciones superan el plazo SLA esperado'}
+                                    </h4>
+                                    <p>
+                                        Prioriza el avance o dictamen de estos candidatos desde su ficha para evitar cuellos de botella en selección.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                className="btn-assign-now"
+                                onClick={() => setFiltroNivelPlazo('ATRASADA')}
+                            >
+                                Filtrar atrasadas ({analisisPlazos.atrasadas.length}) <FiArrowRight />
+                            </button>
+                        </div>
+                    )}
+
+                    <section className="kpi-grid">
+                        <div className={`kpi-card ${analisisPlazos.atrasadas.length > 0 ? 'kpi-card-warn' : ''}`}>
+                            <div className="kpi-icon-box amber"><FiAlertTriangle /></div>
+                            <div className="kpi-details">
+                                <span className="kpi-label">Atrasadas (Vencidas)</span>
+                                <h2 className="kpi-value">{analisisPlazos.atrasadas.length}</h2>
+                                <span className="kpi-sub">Fuera de plazo objetivo</span>
+                            </div>
+                        </div>
+
+                        <div className="kpi-card">
+                            <div className="kpi-icon-box purple"><FiClock /></div>
+                            <div className="kpi-details">
+                                <span className="kpi-label">Por Vencer (≤ 24h)</span>
+                                <h2 className="kpi-value">{analisisPlazos.porVencer.length}</h2>
+                                <span className="kpi-sub">Requieren gestión hoy</span>
+                            </div>
+                        </div>
+
+                        <div className="kpi-card">
+                            <div className="kpi-icon-box green"><FiCheckCircle /></div>
+                            <div className="kpi-details">
+                                <span className="kpi-label">En Plazo</span>
+                                <h2 className="kpi-value">{analisisPlazos.enPlazo.length}</h2>
+                                <span className="kpi-sub">Dentro de tiempos SLA</span>
+                            </div>
+                        </div>
+
+                        <div className="kpi-card">
+                            <div className="kpi-icon-box blue"><FiCalendar /></div>
+                            <div className="kpi-details">
+                                <span className="kpi-label">Antigüedad Promedio</span>
+                                <h2 className="kpi-value">{analisisPlazos.promedioDiasActivas} d</h2>
+                                <span className="kpi-sub">En procesos activos</span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section className="recent-candidates-card">
+                        <div className="recent-header recent-header-flex" style={{ flexWrap: 'wrap', gap: '12px' }}>
+                            <div>
+                                <h3>Seguimiento de Plazos por Postulación ({plazosFiltrados.length})</h3>
+                                <p>Ordenadas por urgencia. Haz clic en cualquier fila para abrir su ficha o bitácora.</p>
+                            </div>
+
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                                <div className="kanban-search-box">
+                                    <FiSearch className="search-icon" />
+                                    <input
+                                        type="text"
+                                        placeholder="Buscar candidato, cargo o responsable..."
+                                        value={busquedaPlazo}
+                                        onChange={(e) => setBusquedaPlazo(e.target.value)}
+                                    />
+                                </div>
+
+                                <select
+                                    className="team-sort-select"
+                                    aria-label="Filtrar por estado de plazo"
+                                    value={filtroNivelPlazo}
+                                    onChange={(e) => setFiltroNivelPlazo(e.target.value)}
+                                >
+                                    <option value="TODAS">Todos los plazos ({analisisPlazos.activas.length})</option>
+                                    <option value="ATRASADA">Atrasadas ({analisisPlazos.atrasadas.length})</option>
+                                    <option value="POR_VENCER">Por vencer ({analisisPlazos.porVencer.length})</option>
+                                    <option value="EN_PLAZO">En plazo ({analisisPlazos.enPlazo.length})</option>
+                                </select>
+
+                                <select
+                                    className="team-sort-select"
+                                    aria-label="Filtrar por etapa"
+                                    value={filtroEtapaPlazo}
+                                    onChange={(e) => setFiltroEtapaPlazo(e.target.value)}
+                                >
+                                    <option value="TODAS">Todas las etapas activas</option>
+                                    {columnas
+                                        .filter(c => c.key !== 'FINALIZADA')
+                                        .map(col => (
+                                            <option key={col.key} value={col.key}>
+                                                {col.titulo}
+                                            </option>
+                                        ))}
+                                </select>
+                            </div>
+                        </div>
+
+                        <div className="table-responsive">
+                            <table className="ats-table">
+                                <thead>
+                                    <tr>
+                                        <th>Candidato</th>
+                                        <th>Cargo / Área</th>
+                                        <th>Responsable</th>
+                                        <th>Etapa Actual</th>
+                                        <th>Ingreso / Antigüedad</th>
+                                        <th>Estado de Plazo</th>
+                                        <th>Acción</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {plazosFiltrados.length === 0 ? (
+                                        <tr>
+                                            <td colSpan="7" style={{ textAlign: 'center', padding: '24px', color: '#94a3b8' }}>
+                                                No hay postulaciones activas que coincidan con el filtro de plazos seleccionado.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        plazosFiltrados.map(({ sol, plazo }) => {
+                                            const colInfo = columnas.find(c => c.key === sol.estado) || columnas[0];
+                                            const famColor = obtenerColorFamilia(sol.familiaCargo);
+
+                                            return (
+                                                <tr key={sol.id} onClick={() => onSeleccionarSolicitud(sol)}>
+                                                    <td>
+                                                        <div className="table-candidate-cell">
+                                                            <div className="mini-avatar">{obtenerIniciales(sol.nombreCandidato)}</div>
+                                                            <div>
+                                                                <div className="candidate-strong">{sol.nombreCandidato}</div>
+                                                                <div className="candidate-sub">#SOL-{sol.id}</div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td>
+                                                        <span
+                                                            className="trello-label-pill small"
+                                                            style={{ backgroundColor: famColor.bg, color: famColor.text }}
+                                                        >
+                                                            {sol.familiaCargo || 'General'}
+                                                        </span>
+                                                        <div className="table-cargo-text">{sol.cargo}</div>
+                                                    </td>
+                                                    <td>
+                                                        <span className="activity-psi-name">
+                                                            <FiUserCheck /> {sol.nombreResponsable || 'Sin asignar'}
+                                                        </span>
+                                                    </td>
+                                                    <td>
+                                                        <span className="stage-badge" style={{ borderColor: colInfo.color, color: colInfo.color }}>
+                                                            <span className="dot" style={{ backgroundColor: colInfo.color }}></span>
+                                                            {colInfo.titulo}
+                                                        </span>
+                                                    </td>
+                                                    <td className="date-cell">
+                                                        <div>
+                                                            {sol.fechaSolicitud
+                                                                ? new Date(sol.fechaSolicitud).toLocaleDateString('es-CL')
+                                                                : 'Reciente'}
+                                                        </div>
+                                                        <small style={{ color: '#94a3b8' }}>
+                                                            {plazo.diasTranscurridos} {plazo.diasTranscurridos === 1 ? 'día' : 'días'} en flujo
+                                                        </small>
+                                                    </td>
+                                                    <td>{renderBadgePlazo(plazo)}</td>
+                                                    <td>
+                                                        <button
+                                                            type="button"
+                                                            className="btn-table-view"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                onSeleccionarSolicitud(sol);
+                                                            }}
+                                                        >
+                                                            Ver Ficha
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </>
+            )}
+
+            {/* =========================================================
+                SUBVISTA C: RENDIMIENTO DEL EQUIPO (ADMIN / ANALISTA / JEFATURA)
                ========================================================= */}
             {subVista === 'equipo' && esAdmin && (
                 <>

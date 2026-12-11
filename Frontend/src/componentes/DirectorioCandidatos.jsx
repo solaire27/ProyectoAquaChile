@@ -1,12 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     FiSearch, FiEdit2, FiX, FiUser, FiAlertCircle, FiCheckCircle,
-    FiFileText, FiFilter, FiCalendar, FiUsers, FiClock, FiActivity
+    FiFileText, FiFilter, FiCalendar, FiUsers, FiClock, FiActivity, FiFolder
 } from 'react-icons/fi';
 import api from '../services/api';
 import { SelectorFechaNacimiento } from './SelectorFecha';
+import CarpetaPostulante from './CarpetaPostulante';
 
 const FAMILIAS_BASE = ['Operativo', 'Administrativo', 'Jefatura', 'Gerencia', 'TI'];
+
+const RUT_REGEX = /^[0-9]+-[0-9kK]{1}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^\+?[0-9\s]{8,15}$/;
 
 const OPCIONES_FECHA = [
     { key: 'TODAS', label: 'Todas' },
@@ -48,7 +53,8 @@ const DirectorioCandidatos = ({
     obtenerIniciales,
     solicitudes = [],
     areasDisponibles,
-    obtenerColorFamilia
+    obtenerColorFamilia,
+    soloLectura = false
 }) => {
     const [candidatos, setCandidatos] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -57,7 +63,9 @@ const DirectorioCandidatos = ({
     const [filtroFecha, setFiltroFecha] = useState('TODAS');
     const [filtroEstado, setFiltroEstado] = useState('TODOS');
 
+    const [carpetaCandidato, setCarpetaCandidato] = useState(null);
     const [editando, setEditando] = useState(null);
+    const [erroresEdicion, setErroresEdicion] = useState({});
     const [guardando, setGuardando] = useState(false);
     const [mensaje, setMensaje] = useState({ tipo: '', texto: '' });
 
@@ -126,6 +134,7 @@ const DirectorioCandidatos = ({
 
     const abrirEdicion = (cand) => {
         setMensaje({ tipo: '', texto: '' });
+        setErroresEdicion({});
         setEditando({
             id: cand.id,
             nombre: cand.nombre || '',
@@ -139,10 +148,60 @@ const DirectorioCandidatos = ({
         });
     };
 
+    const actualizarCampoEdicion = (campo, valor) => {
+        setEditando(prev => ({ ...prev, [campo]: valor }));
+        if (erroresEdicion[campo]) {
+            setErroresEdicion(prev => ({ ...prev, [campo]: '' }));
+        }
+    };
+
+    const validarEdicion = () => {
+        const errores = {};
+        const rutLimpio = (editando.rut || '').trim();
+        const nombreLimpio = (editando.nombre || '').trim();
+        const correoLimpio = (editando.correo || '').trim();
+        const telefonoLimpio = (editando.telefono || '').trim();
+        const cargoLimpio = (editando.cargoPostulacion || '').trim();
+
+        if (!rutLimpio) {
+            errores.rut = 'El RUT es obligatorio.';
+        } else if (!RUT_REGEX.test(rutLimpio)) {
+            errores.rut = 'Formato inválido sin puntos y con guion (Ej: 12345678-9).';
+        }
+
+        if (!nombreLimpio) {
+            errores.nombre = 'El nombre completo es obligatorio.';
+        }
+
+        if (!correoLimpio) {
+            errores.correo = 'El correo electrónico es obligatorio.';
+        } else if (!EMAIL_REGEX.test(correoLimpio)) {
+            errores.correo = 'Ingresa un correo electrónico válido.';
+        }
+
+        if (telefonoLimpio && !PHONE_REGEX.test(telefonoLimpio)) {
+            errores.telefono = 'Formato inválido (Ej: +56912345678).';
+        }
+
+        if (!editando.fechaNacimiento) {
+            errores.fechaNacimiento = 'La fecha de nacimiento es obligatoria.';
+        }
+
+        if (!editando.familiaCargo) {
+            errores.familiaCargo = 'Selecciona una familia de cargo.';
+        }
+
+        if (!cargoLimpio) {
+            errores.cargoPostulacion = 'El cargo de postulación es obligatorio.';
+        }
+
+        setErroresEdicion(errores);
+        return Object.keys(errores).length === 0;
+    };
+
     const guardarEdicion = async (e) => {
         e.preventDefault();
-        if (!editando.fechaNacimiento) {
-            setMensaje({ tipo: 'error', texto: 'La fecha de nacimiento es obligatoria.' });
+        if (!validarEdicion()) {
             return;
         }
 
@@ -151,16 +210,17 @@ const DirectorioCandidatos = ({
 
         try {
             await api.put(`/candidatos/${editando.id}`, {
-                nombre: editando.nombre,
-                rut: editando.rut,
-                correo: editando.correo,
-                telefono: editando.telefono,
+                nombre: editando.nombre.trim(),
+                rut: editando.rut.trim(),
+                correo: editando.correo.trim(),
+                telefono: editando.telefono.trim(),
                 fechaNacimiento: editando.fechaNacimiento,
                 familiaCargo: editando.familiaCargo,
-                cargoPostulacion: editando.cargoPostulacion,
+                cargoPostulacion: editando.cargoPostulacion.trim(),
                 urlCv: editando.urlCv
             });
             setEditando(null);
+            setErroresEdicion({});
             setMensaje({ tipo: 'ok', texto: 'Datos del candidato actualizados.' });
             await cargarCandidatos();
         } catch (error) {
@@ -223,7 +283,7 @@ const DirectorioCandidatos = ({
             <div className="overview-welcome">
                 <div>
                     <h1>Directorio de Candidatos</h1>
-                    <p>Base histórica de postulantes registrados con acceso rápido a sus datos de contacto, estado actual y edición.</p>
+                    <p>Base histórica de postulantes registrados con acceso rápido a sus datos de contacto, estado actual, carpeta consolidada y edición.</p>
                 </div>
             </div>
 
@@ -387,7 +447,7 @@ const DirectorioCandidatos = ({
                                     <th>Estado Actual</th>
                                     <th>Últ. Postulación</th>
                                     <th>CV</th>
-                                    <th>Acción</th>
+                                    <th>Acciones</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -464,9 +524,22 @@ const DirectorioCandidatos = ({
                                                 )}
                                             </td>
                                             <td>
-                                                <button className="btn-table-view" onClick={() => abrirEdicion(cand)}>
-                                                    <FiEdit2 /> Editar
-                                                </button>
+                                                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-table-view"
+                                                        onClick={() => setCarpetaCandidato(cand)}
+                                                    >
+                                                        <FiFolder /> Ver Carpeta
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-table-view"
+                                                        onClick={() => abrirEdicion(cand)}
+                                                    >
+                                                        <FiEdit2 /> Editar
+                                                    </button>
+                                                </div>
                                             </td>
                                         </tr>
                                     );
@@ -476,6 +549,20 @@ const DirectorioCandidatos = ({
                     </div>
                 )}
             </section>
+
+            {carpetaCandidato && (
+                <CarpetaPostulante
+                    candidato={carpetaCandidato}
+                    solicitudes={solicitudes}
+                    obtenerIniciales={obtenerIniciales}
+                    obtenerColorFamilia={obtenerColorFamilia}
+                    soloLectura={soloLectura}
+                    onNotificar={(texto, tipo) =>
+                        setMensaje({ tipo: tipo === 'error' ? 'error' : 'ok', texto })
+                    }
+                    onClose={() => setCarpetaCandidato(null)}
+                />
+            )}
 
             {editando && (
                 <div className="modal-overlay" onClick={() => setEditando(null)}>
@@ -493,80 +580,131 @@ const DirectorioCandidatos = ({
                             </button>
                         </div>
 
-                        <form onSubmit={guardarEdicion} className="create-modal-form">
+                        <form onSubmit={guardarEdicion} className="create-modal-form" noValidate>
                             <div className="create-form-grid-2">
                                 <div className="create-field">
-                                    <label>RUT <span>*</span></label>
+                                    <label htmlFor="edit-cand-rut">RUT <span>*</span></label>
                                     <input
+                                        id="edit-cand-rut"
                                         type="text"
                                         value={editando.rut}
-                                        onChange={(e) => setEditando({ ...editando, rut: e.target.value })}
+                                        onChange={(e) => actualizarCampoEdicion('rut', e.target.value)}
                                         maxLength={12}
-                                        required
+                                        className={erroresEdicion.rut ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresEdicion.rut)}
                                     />
+                                    {erroresEdicion.rut && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEdicion.rut}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="create-field">
-                                    <label>Nombre Completo <span>*</span></label>
+                                    <label htmlFor="edit-cand-nombre">Nombre Completo <span>*</span></label>
                                     <input
+                                        id="edit-cand-nombre"
                                         type="text"
                                         value={editando.nombre}
-                                        onChange={(e) => setEditando({ ...editando, nombre: e.target.value })}
-                                        required
+                                        onChange={(e) => actualizarCampoEdicion('nombre', e.target.value)}
+                                        className={erroresEdicion.nombre ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresEdicion.nombre)}
                                     />
+                                    {erroresEdicion.nombre && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEdicion.nombre}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
                             <div className="create-form-grid-2">
                                 <div className="create-field">
-                                    <label>Correo Electrónico <span>*</span></label>
+                                    <label htmlFor="edit-cand-correo">Correo Electrónico <span>*</span></label>
                                     <input
+                                        id="edit-cand-correo"
                                         type="email"
                                         value={editando.correo}
-                                        onChange={(e) => setEditando({ ...editando, correo: e.target.value })}
-                                        required
+                                        onChange={(e) => actualizarCampoEdicion('correo', e.target.value)}
+                                        className={erroresEdicion.correo ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresEdicion.correo)}
                                     />
+                                    {erroresEdicion.correo && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEdicion.correo}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="create-field">
-                                    <label>Teléfono</label>
+                                    <label htmlFor="edit-cand-telefono">Teléfono</label>
                                     <input
+                                        id="edit-cand-telefono"
                                         type="text"
                                         value={editando.telefono}
-                                        onChange={(e) => setEditando({ ...editando, telefono: e.target.value })}
+                                        onChange={(e) => actualizarCampoEdicion('telefono', e.target.value)}
                                         maxLength={15}
+                                        className={erroresEdicion.telefono ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresEdicion.telefono)}
                                     />
+                                    {erroresEdicion.telefono && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEdicion.telefono}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
                             <div className="create-form-grid-2">
                                 <div className="create-field">
-                                    <label>Fecha de Nacimiento <span>*</span></label>
+                                    <label htmlFor="edit-cand-fecha">Fecha de Nacimiento <span>*</span></label>
                                     <SelectorFechaNacimiento
+                                        id="edit-cand-fecha"
                                         value={editando.fechaNacimiento}
                                         theme="dark"
-                                        onChange={(val) => setEditando(prev => ({ ...prev, fechaNacimiento: val }))}
+                                        hasError={Boolean(erroresEdicion.fechaNacimiento)}
+                                        onChange={(val) => actualizarCampoEdicion('fechaNacimiento', val)}
                                     />
+                                    {erroresEdicion.fechaNacimiento && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEdicion.fechaNacimiento}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="create-field">
-                                    <label>Familia de Cargo <span>*</span></label>
+                                    <label htmlFor="edit-cand-familia">Familia de Cargo <span>*</span></label>
                                     <select
+                                        id="edit-cand-familia"
                                         value={editando.familiaCargo}
-                                        onChange={(e) => setEditando({ ...editando, familiaCargo: e.target.value })}
+                                        onChange={(e) => actualizarCampoEdicion('familiaCargo', e.target.value)}
+                                        className={erroresEdicion.familiaCargo ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresEdicion.familiaCargo)}
                                     >
                                         {FAMILIAS_BASE.map(fam => (
                                             <option key={fam} value={fam}>{fam}</option>
                                         ))}
                                     </select>
+                                    {erroresEdicion.familiaCargo && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEdicion.familiaCargo}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
                             <div className="create-field">
-                                <label>Cargo de Postulación <span>*</span></label>
+                                <label htmlFor="edit-cand-cargo">Cargo de Postulación <span>*</span></label>
                                 <input
+                                    id="edit-cand-cargo"
                                     type="text"
                                     value={editando.cargoPostulacion}
-                                    onChange={(e) => setEditando({ ...editando, cargoPostulacion: e.target.value })}
-                                    required
+                                    onChange={(e) => actualizarCampoEdicion('cargoPostulacion', e.target.value)}
+                                    className={erroresEdicion.cargoPostulacion ? 'field-input-error' : ''}
+                                    aria-invalid={Boolean(erroresEdicion.cargoPostulacion)}
                                 />
+                                {erroresEdicion.cargoPostulacion && (
+                                    <span className="field-inline-error" role="alert">
+                                        <FiAlertCircle /> {erroresEdicion.cargoPostulacion}
+                                    </span>
+                                )}
                             </div>
 
                             <div className="create-modal-footer">

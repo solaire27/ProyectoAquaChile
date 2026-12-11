@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -45,25 +45,25 @@ describe('DashboardPsicologo', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         api.get.mockImplementation((url) => {
-            if (url === '/solicitudes') return Promise.resolve({data: solicitudesMock});
+            if (url === '/solicitudes') return Promise.resolve({ data: solicitudesMock });
             if (url === '/metricas/psicologos') {
                 return Promise.resolve({
                     data: {
                         totalPsicologos: 1,
                         totalAsignadasPsicologos: 1,
                         sinAsignar: 1,
-                        psicologos: [{psicologoId: 1, nombre: 'Admin AquaChile'}]
+                        psicologos: [{ psicologoId: 1, nombre: 'Admin AquaChile' }]
                     }
                 });
             }
-            return Promise.resolve({data: []});
+            return Promise.resolve({ data: [] });
         });
     });
 
     it('acepta postulación desde Bandeja sin Asignar y la pasa al Tablero Kanban', async () => {
         const user = userEvent.setup();
         api.patch.mockResolvedValue({
-            data: {...solicitudesMock[0], responsableId: 1, nombreResponsable: 'Admin AquaChile'}
+            data: { ...solicitudesMock[0], responsableId: 1, nombreResponsable: 'Admin AquaChile' }
         });
 
         render(
@@ -73,7 +73,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN'}}
+                                usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -83,7 +83,7 @@ describe('DashboardPsicologo', () => {
         );
 
         expect(await screen.findByText('Camila Soto')).toBeInTheDocument();
-        await user.click(screen.getByRole('button', {name: /Aceptar Postulación/i}));
+        await user.click(screen.getByRole('button', { name: /Aceptar Postulación/i }));
 
         await waitFor(() => {
             expect(api.patch).toHaveBeenCalledWith('/solicitudes/101/estado', {
@@ -95,7 +95,7 @@ describe('DashboardPsicologo', () => {
 
     it('permite evaluar y finalizar una postulación desde el modal de detalle', async () => {
         const user = userEvent.setup();
-        api.post.mockResolvedValue({data: {}});
+        api.post.mockResolvedValue({ data: {} });
 
         render(
             <MemoryRouter initialEntries={['/dashboard/kanban']}>
@@ -104,7 +104,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN'}}
+                                usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -116,22 +116,35 @@ describe('DashboardPsicologo', () => {
         const tarjeta = await screen.findByText('Diego Fuentes');
         await user.click(tarjeta.closest('.trello-card'));
 
-        await user.click(await screen.findByRole('button', {name: /Evaluar y Finalizar/i}));
-        await user.click(await screen.findByRole('button', {name: /Guardar y Finalizar/i}));
+        await user.click(await screen.findByRole('button', { name: /Evaluar y Finalizar/i }));
+
+        await user.click(await screen.findByRole('button', { name: /Guardar y Finalizar/i }));
+        expect(screen.getByText('Las conclusiones e informe psicológico son obligatorios.')).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
+
+        await user.type(
+            screen.getByPlaceholderText(/Escribe las fortalezas, brechas detectadas/i),
+            'Candidato cumple con el perfil técnico y conductual.'
+        );
+        await user.click(await screen.findByRole('button', { name: /Guardar y Finalizar/i }));
 
         await waitFor(() => {
             expect(api.post).toHaveBeenCalledWith(
                 '/evaluaciones',
-                expect.objectContaining({solicitudId: 102, resultadoGeneral: 'Apto'})
+                expect.objectContaining({
+                    solicitudId: 102,
+                    resultadoGeneral: 'Apto',
+                    observaciones: 'Candidato cumple con el perfil técnico y conductual.'
+                })
             );
         });
     });
 
     it('permite eliminar solicitud, exportar ficha y navegar por todas las vistas', async () => {
         const user = userEvent.setup();
-        api.delete.mockResolvedValue({data: {}});
+        api.delete.mockResolvedValue({ data: {} });
         window.open = vi.fn(() => ({
-            document: {write: vi.fn(), close: vi.fn()},
+            document: { write: vi.fn(), close: vi.fn() },
             focus: vi.fn(),
             print: vi.fn()
         }));
@@ -143,7 +156,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN'}}
+                                usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -159,20 +172,20 @@ describe('DashboardPsicologo', () => {
             b.textContent.includes('Finalizadas')
         );
         await user.click(btnFinalizadas);
-        await user.click(screen.getByRole('button', {name: /Directorio Candidatos/i}));
-        await user.click(screen.getByRole('button', {name: /Gestión de Ofertas/i}));
-        await user.click(screen.getByRole('button', {name: /Gestión de Equipo/i}));
-        await user.click(screen.getByRole('button', {name: /Agenda de Entrevistas/i}));
+        await user.click(screen.getByRole('button', { name: /Directorio Candidatos/i }));
+        await user.click(screen.getByRole('button', { name: /Gestión de Ofertas/i }));
+        await user.click(screen.getByRole('button', { name: /Gestión de Equipo/i }));
+        await user.click(screen.getByRole('button', { name: /Agenda de Entrevistas/i }));
 
-        await user.click(screen.getByRole('button', {name: /Tablero Kanban/i}));
+        await user.click(screen.getByRole('button', { name: /Tablero Kanban/i }));
         const tarjeta = await screen.findByText('Diego Fuentes');
         await user.click(tarjeta.closest('.trello-card'));
 
-        await user.click(await screen.findByRole('button', {name: /Exportar Ficha PDF/i}));
+        await user.click(await screen.findByRole('button', { name: /Exportar Ficha PDF/i }));
         expect(window.open).toHaveBeenCalled();
 
-        await user.click(screen.getByRole('button', {name: /Eliminar Solicitud/i}));
-        await user.click(await screen.findByRole('button', {name: /Sí, Eliminar/i}));
+        await user.click(screen.getByRole('button', { name: /Eliminar Solicitud/i }));
+        await user.click(await screen.findByRole('button', { name: /Sí, Eliminar/i }));
         await waitFor(() => {
             expect(api.delete).toHaveBeenCalledWith('/solicitudes/102');
         });
@@ -187,12 +200,12 @@ describe('DashboardPsicologo', () => {
             recomendacionIa: null
         };
         api.get.mockImplementation((url) => {
-            if (url === '/solicitudes') return Promise.resolve({data: [solConCv]});
-            if (url === '/solicitudes/102/cv') return Promise.resolve({data: new Blob(['pdf'])});
-            return Promise.resolve({data: []});
+            if (url === '/solicitudes') return Promise.resolve({ data: [solConCv] });
+            if (url === '/solicitudes/102/cv') return Promise.resolve({ data: new Blob(['pdf']) });
+            return Promise.resolve({ data: [] });
         });
         api.patch.mockResolvedValue({
-            data: {...solConCv, estado: 'PENDIENTE'}
+            data: { ...solConCv, estado: 'PENDIENTE' }
         });
         window.URL.createObjectURL = vi.fn(() => 'blob:cv-url');
         window.URL.revokeObjectURL = vi.fn();
@@ -205,7 +218,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN'}}
+                                usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -217,9 +230,9 @@ describe('DashboardPsicologo', () => {
         const tarjeta = await screen.findByText('Diego Fuentes');
         await user.click(tarjeta.closest('.trello-card'));
 
-        await user.click(await screen.findByRole('button', {name: /Ver CV \(PDF\)/i}));
+        await user.click(await screen.findByRole('button', { name: /Ver CV \(PDF\)/i }));
         await waitFor(() => {
-            expect(api.get).toHaveBeenCalledWith('/solicitudes/102/cv', {responseType: 'blob'});
+            expect(api.get).toHaveBeenCalledWith('/solicitudes/102/cv', { responseType: 'blob' });
         });
 
         const modalSidebar = document.querySelector('.trello-modal-sidebar');
@@ -228,9 +241,10 @@ describe('DashboardPsicologo', () => {
         );
         await user.click(btnPendiente);
         await waitFor(() => {
-            expect(api.patch).toHaveBeenCalledWith('/solicitudes/102/estado', {estado: 'PENDIENTE'});
+            expect(api.patch).toHaveBeenCalledWith('/solicitudes/102/estado', { estado: 'PENDIENTE' });
         });
     });
+
     it('permite agendar entrevista obligatoria al pasar a En Evaluación y devolver a bandeja', async () => {
         const user = userEvent.setup();
         const solSinEntrevista = {
@@ -241,8 +255,8 @@ describe('DashboardPsicologo', () => {
         };
 
         api.get.mockImplementation((url) => {
-            if (url === '/solicitudes') return Promise.resolve({data: [solSinEntrevista]});
-            return Promise.resolve({data: []});
+            if (url === '/solicitudes') return Promise.resolve({ data: [solSinEntrevista] });
+            return Promise.resolve({ data: [] });
         });
         api.post.mockImplementation((url) => {
             if (url.includes('/entrevista')) {
@@ -258,13 +272,13 @@ describe('DashboardPsicologo', () => {
             }
             if (url.includes('/reintentar-ia')) {
                 return Promise.resolve({
-                    data: {...solSinEntrevista, recomendacionIa: 'Puntaje: 9/10. Apto.'}
+                    data: { ...solSinEntrevista, recomendacionIa: 'Puntaje: 9/10. Apto.' }
                 });
             }
-            return Promise.resolve({data: {}});
+            return Promise.resolve({ data: {} });
         });
         api.patch.mockResolvedValue({
-            data: {...solSinEntrevista, responsableId: null, nombreResponsable: null}
+            data: { ...solSinEntrevista, responsableId: null, nombreResponsable: null }
         });
 
         render(
@@ -274,7 +288,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN'}}
+                                usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -286,8 +300,7 @@ describe('DashboardPsicologo', () => {
         const tarjeta = await screen.findByText('Diego Fuentes');
         await user.click(tarjeta.closest('.trello-card'));
 
-        // Reintentar análisis de IA desde el modal
-        const btnReintentar = screen.queryByRole('button', {name: /Reintentar análisis/i});
+        const btnReintentar = screen.queryByRole('button', { name: /Reintentar análisis/i });
         if (btnReintentar) {
             await user.click(btnReintentar);
             await waitFor(() => {
@@ -295,7 +308,6 @@ describe('DashboardPsicologo', () => {
             });
         }
 
-        // Mover a En Evaluación Psicológica -> abre modal de entrevista obligatoria
         const modalSidebar = document.querySelector('.trello-modal-sidebar');
         const btnEnProceso = Array.from(modalSidebar.querySelectorAll('button')).find(b =>
             b.textContent.includes('En Evaluación Psicológica')
@@ -303,20 +315,19 @@ describe('DashboardPsicologo', () => {
         await user.click(btnEnProceso);
 
         expect(await screen.findByText(/Agendar Entrevista Obligatoria/i)).toBeInTheDocument();
-        await user.click(screen.getByRole('button', {name: /Agendar y Pasar a Evaluación/i}));
+        await user.click(screen.getByRole('button', { name: /Agendar y Pasar a Evaluación/i }));
 
         await waitFor(() => {
             expect(api.post).toHaveBeenCalledWith(
                 '/solicitudes/102/entrevista',
-                expect.objectContaining({moverAEnProceso: true})
+                expect.objectContaining({ moverAEnProceso: true })
             );
         });
 
-        // Reabrir tarjeta y devolver a bandeja
         const tarjetaActualizada = await screen.findByText('Diego Fuentes');
         await user.click(tarjetaActualizada.closest('.trello-card'));
-        await user.click(await screen.findByRole('button', {name: /Devolver a Bandeja/i}));
-        await user.click(await screen.findByRole('button', {name: /Sí, Devolver/i}));
+        await user.click(await screen.findByRole('button', { name: /Devolver a Bandeja/i }));
+        await user.click(await screen.findByRole('button', { name: /Sí, Devolver/i }));
 
         await waitFor(() => {
             expect(api.patch).toHaveBeenCalledWith('/solicitudes/102/desasignar');
@@ -331,7 +342,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 3, nombre: 'Analista RRHH', rol: 'ANALISTA'}}
+                                usuario={{ id: 3, nombre: 'Analista RRHH', rol: 'ANALISTA' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -343,7 +354,6 @@ describe('DashboardPsicologo', () => {
         expect(await screen.findByText(/Portal Analista/i)).toBeInTheDocument();
     });
 
-
     it('restringe rutas exclusivas de ADMIN cuando el usuario tiene rol PSICOLOGO', async () => {
         render(
             <MemoryRouter initialEntries={['/dashboard/ofertas']}>
@@ -352,7 +362,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 2, nombre: 'Psicóloga Sofía', rol: 'PSICOLOGO'}}
+                                usuario={{ id: 2, nombre: 'Psicóloga Sofía', rol: 'PSICOLOGO' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -364,6 +374,7 @@ describe('DashboardPsicologo', () => {
         expect(await screen.findByText(/Portal Psicólogos/i)).toBeInTheDocument();
         expect(screen.queryByText(/Gestión de Ofertas/i)).not.toBeInTheDocument();
     });
+
     it('permite editar una entrevista existente, guardar observaciones y manejar errores de API', async () => {
         const user = userEvent.setup();
         const solConEntrevista = {
@@ -373,14 +384,14 @@ describe('DashboardPsicologo', () => {
         };
 
         api.get.mockImplementation((url) => {
-            if (url === '/solicitudes') return Promise.resolve({data: [solConEntrevista]});
-            return Promise.resolve({data: []});
+            if (url === '/solicitudes') return Promise.resolve({ data: [solConEntrevista] });
+            return Promise.resolve({ data: [] });
         });
         api.post.mockResolvedValue({
-            data: {solicitud: solConEntrevista}
+            data: { solicitud: solConEntrevista }
         });
         api.patch.mockResolvedValue({
-            data: {...solConEntrevista, observaciones: 'Nota actualizada'}
+            data: { ...solConEntrevista, observaciones: 'Nota actualizada' }
         });
 
         render(
@@ -390,7 +401,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN'}}
+                                usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -402,46 +413,43 @@ describe('DashboardPsicologo', () => {
         const tarjeta = await screen.findByText('Diego Fuentes');
         await user.click(tarjeta.closest('.trello-card'));
 
-        // Reprogramar / Editar entrevista existente
-        const btnEditarEntrevista = screen.queryByRole('button', {name: /Reprogramar|Editar Entrevista/i});
+        const btnEditarEntrevista = screen.queryByRole('button', { name: /Reprogramar|Editar Entrevista/i });
         if (btnEditarEntrevista) {
             await user.click(btnEditarEntrevista);
-            const btnGuardarEntrevista = screen.queryByRole('button', {name: /Guardar Entrevista|Agendar/i});
+            const btnGuardarEntrevista = screen.queryByRole('button', { name: /Guardar Entrevista|Agendar/i });
             if (btnGuardarEntrevista) {
                 await user.click(btnGuardarEntrevista);
             }
         }
 
-        // Guardar observaciones en el modal de detalle
         const textareaObs = document.querySelector('.trello-modal-main textarea');
         if (textareaObs) {
             await user.clear(textareaObs);
             await user.type(textareaObs, 'Nota actualizada');
-            const btnGuardarObs = screen.queryByRole('button', {name: /Guardar Notas|Guardar Observaciones/i});
+            const btnGuardarObs = screen.queryByRole('button', { name: /Guardar Notas|Guardar Observaciones/i });
             if (btnGuardarObs) {
                 await user.click(btnGuardarObs);
             }
         }
 
-        // Cerrar sesión desde el sidebar
-        const btnSalir = screen.queryByRole('button', {name: /Cerrar Sesión/i});
+        const btnSalir = screen.queryByRole('button', { name: /Cerrar Sesión/i });
         if (btnSalir) {
             await user.click(btnSalir);
         }
     });
+
     it('ejercita modo solo lectura (ANALISTA), edición de entrevista y cierre de sesión', async () => {
         const user = userEvent.setup();
         const alCerrarSesion = vi.fn();
 
-        // 1. Renderizar como ANALISTA (cubre ramas de soloLectura y filtro por psicólogo)
-        const {unmount} = render(
+        const { unmount } = render(
             <MemoryRouter initialEntries={['/dashboard/kanban']}>
                 <Routes>
                     <Route
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 9, nombre: 'Analista RRHH', rol: 'ANALISTA'}}
+                                usuario={{ id: 9, nombre: 'Analista RRHH', rol: 'ANALISTA' }}
                                 alCerrarSesion={alCerrarSesion}
                             />
                         }
@@ -452,7 +460,6 @@ describe('DashboardPsicologo', () => {
 
         expect(await screen.findByText(/Vista Solo Lectura/i)).toBeInTheDocument();
 
-        // Abrir detalle de tarjeta en modo solo lectura
         const tarjetas = document.querySelectorAll('.trello-card');
         if (tarjetas.length > 0) {
             await user.click(tarjetas[0]);
@@ -460,7 +467,6 @@ describe('DashboardPsicologo', () => {
             if (btnCerrarModal) await user.click(btnCerrarModal);
         }
 
-        // Probar cierre de sesión
         const btnLogout = document.querySelector('.logout-btn, .sidebar-logout-btn');
         if (btnLogout) {
             await user.click(btnLogout);
@@ -469,6 +475,7 @@ describe('DashboardPsicologo', () => {
 
         unmount();
     });
+
     it('ejecuta el modal de entrevista (reagendar y guardar) y devolver a bandeja', async () => {
         const user = userEvent.setup();
         const solEntrevista = {
@@ -487,11 +494,11 @@ describe('DashboardPsicologo', () => {
         };
 
         api.get.mockImplementation((url) => {
-            if (url === '/solicitudes') return Promise.resolve({data: [solEntrevista]});
-            return Promise.resolve({data: []});
+            if (url === '/solicitudes') return Promise.resolve({ data: [solEntrevista] });
+            return Promise.resolve({ data: [] });
         });
-        api.post.mockResolvedValue({data: {solicitud: solEntrevista}});
-        api.patch.mockResolvedValue({data: {...solEntrevista, responsableId: null, nombreResponsable: null}});
+        api.post.mockResolvedValue({ data: { solicitud: solEntrevista } });
+        api.patch.mockResolvedValue({ data: { ...solEntrevista, responsableId: null, nombreResponsable: null } });
 
         render(
             <MemoryRouter initialEntries={['/dashboard/kanban']}>
@@ -500,7 +507,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN'}}
+                                usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -512,8 +519,7 @@ describe('DashboardPsicologo', () => {
         const tarjeta = await screen.findByText('Diego Fuentes');
         await user.click(tarjeta.closest('.trello-card'));
 
-        // 1. Abrir modal de Reagendar Entrevista, editar campos y guardar
-        await user.click(screen.getByRole('button', {name: /Reagendar Entrevista/i}));
+        await user.click(screen.getByRole('button', { name: /Reagendar Entrevista/i }));
         const modalEnt = await screen.findByText(/Guardar Entrevista/i);
         const formEnt = modalEnt.closest('form');
         const inputModalidad = formEnt.querySelector('input[type="text"]');
@@ -527,9 +533,8 @@ describe('DashboardPsicologo', () => {
         }
         await user.click(modalEnt);
 
-        // 2. Devolver a Bandeja y confirmar "Sí, Devolver"
-        await user.click(screen.getByRole('button', {name: /Devolver a Bandeja/i}));
-        const btnSiDevolver = await screen.findByRole('button', {name: /Sí, Devolver/i});
+        await user.click(screen.getByRole('button', { name: /Devolver a Bandeja/i }));
+        const btnSiDevolver = await screen.findByRole('button', { name: /Sí, Devolver/i });
         await user.click(btnSiDevolver);
     });
 
@@ -547,12 +552,12 @@ describe('DashboardPsicologo', () => {
         };
 
         api.get.mockImplementation((url) => {
-            if (url === '/solicitudes') return Promise.resolve({data: [solEval]});
-            return Promise.resolve({data: []});
+            if (url === '/solicitudes') return Promise.resolve({ data: [solEval] });
+            return Promise.resolve({ data: [] });
         });
-        api.post.mockResolvedValue({data: {...solEval, estado: 'FINALIZADA', resultadoEvaluacion: 'Apto'}});
-        api.patch.mockResolvedValue({data: {...solEval, estado: 'FINALIZADA'}});
-        api.delete.mockResolvedValue({data: {}});
+        api.post.mockResolvedValue({ data: { ...solEval, estado: 'FINALIZADA', resultadoEvaluacion: 'Apto' } });
+        api.patch.mockResolvedValue({ data: { ...solEval, estado: 'FINALIZADA' } });
+        api.delete.mockResolvedValue({ data: {} });
 
         render(
             <MemoryRouter initialEntries={['/dashboard/kanban']}>
@@ -561,7 +566,7 @@ describe('DashboardPsicologo', () => {
                         path="/dashboard/*"
                         element={
                             <DashboardPsicologo
-                                usuario={{id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN'}}
+                                usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
                                 alCerrarSesion={vi.fn()}
                             />
                         }
@@ -570,10 +575,9 @@ describe('DashboardPsicologo', () => {
             </MemoryRouter>
         );
 
-        // 1. Abrir detalle -> Evaluar y Finalizar -> Registrar Dictamen
         const tarjeta = await screen.findByText('Valeria Rojas');
         await user.click(tarjeta.closest('.trello-card'));
-        await user.click(screen.getByRole('button', {name: /Evaluar y Finalizar/i}));
+        await user.click(screen.getByRole('button', { name: /Evaluar y Finalizar/i }));
 
         await screen.findByText(/Registrar Dictamen Psicolaboral/i);
         const textareaDictamen = document.querySelector('.modal-textarea');
@@ -585,38 +589,31 @@ describe('DashboardPsicologo', () => {
         );
         if (btnGuardarDictamen) await user.click(btnGuardarDictamen);
 
-        // 2. Reabrir detalle -> Eliminar postulación -> "Sí, Eliminar"
         const tarjetasRestantes = document.querySelectorAll('.trello-card');
         if (tarjetasRestantes.length > 0) {
             await user.click(tarjetasRestantes[0]);
             const btnDanger = document.querySelector('.trello-modal-sidebar .danger-btn');
             if (btnDanger) {
                 await user.click(btnDanger);
-                const btnSiEliminar = await screen.findByRole('button', {name: /Sí, Eliminar/i});
+                const btnSiEliminar = await screen.findByRole('button', { name: /Sí, Eliminar/i });
                 await user.click(btnSiEliminar);
             }
         }
     });
-    it('abre el modal de Nueva Postulación, valida errores, adjunta CV, crea postulación y navega por todas las vistas ADMIN', async () => {
+
+    it('navega a Nueva Postulación desde el header y recorre todas las vistas ADMIN', async () => {
         const user = userEvent.setup();
         const alCerrarSesion = vi.fn();
 
         api.get.mockImplementation((url) => {
-            if (url === '/solicitudes') return Promise.resolve({data: []});
-            if (url === '/ofertas' || url === '/ofertas/activas') return Promise.resolve({data: []});
-            if (url === '/usuarios') return Promise.resolve({data: []});
-            return Promise.resolve({data: []});
-        });
-        api.post.mockResolvedValue({
-            data: {
-                id: 99,
-                nombreCandidato: 'Sofía Vargas',
-                cargo: 'Operario de Planta',
-                familiaCargo: 'Operaciones',
-                estado: 'RECIBIDA',
-                fechaSolicitud: new Date().toISOString()
+            if (url === '/solicitudes') return Promise.resolve({ data: [] });
+            if (url === '/ofertas' || url === '/ofertas/activas' || url === '/ofertas/public') {
+                return Promise.resolve({ data: [] });
             }
+            if (url === '/usuarios') return Promise.resolve({ data: [] });
+            return Promise.resolve({ data: [] });
         });
+
         render(
             <MemoryRouter initialEntries={['/dashboard/kanban']}>
                 <Routes>
@@ -633,52 +630,35 @@ describe('DashboardPsicologo', () => {
             </MemoryRouter>
         );
 
-        // 1. Abrir vista Crear Nueva Postulación desde el header (.btn-trello-create)
+        // 1. Abrir vista Nueva Postulación desde el header (.btn-trello-create)
         const btnCrearHeader = await waitFor(() => {
             const btn = document.querySelector('.btn-trello-create');
             if (!btn) throw new Error('Botón no encontrado aún');
             return btn;
         });
         await user.click(btnCrearHeader);
+        await waitFor(() => {
+            expect(document.querySelector('input[name="rut"]')).toBeInTheDocument();
+        });
 
-        // Intentar enviar vacío para cubrir validación de campos obligatorios
-        const btnSubmitCrear = await screen.findByRole('button', { name: /Registrar Postulación/i });
-        await user.click(btnSubmitCrear);
+        // 2. Navegar por las vistas del sidebar ADMIN
+        const sidebar = document.querySelector('.portal-sidebar');
+        const btnMetricas = Array.from(sidebar.querySelectorAll('button')).find(b =>
+            /Métricas/i.test(b.textContent)
+        );
+        if (btnMetricas) await user.click(btnMetricas);
 
-        // Llenar todos los campos del formulario
-        const formCrear = btnSubmitCrear.closest('form');
-        await user.type(formCrear.querySelector('input[name="rut"]'), '18456789-K');
-        await user.type(formCrear.querySelector('input[name="nombre"]'), 'Sofía Vargas');
-        await user.type(formCrear.querySelector('input[name="telefono"]'), '+56912345678');
-        await user.type(formCrear.querySelector('input[name="correo"]'), 'sofia@ejemplo.cl');
+        await user.click(screen.getByRole('button', { name: /Bandeja sin Asignar/i }));
+        await user.click(screen.getByRole('button', { name: /Agenda de Entrevistas/i }));
+        await user.click(screen.getByRole('button', { name: /Directorio Candidatos/i }));
+        await user.click(screen.getByRole('button', { name: /Gestión de Ofertas/i }));
+        await user.click(screen.getByRole('button', { name: /Gestión de Equipo/i }));
 
-        // Seleccionar fecha de nacimiento (3 selects de SelectorFechaNacimiento)
-        const selectsFecha = formCrear.querySelectorAll('#np-fecha select, .create-field select');
-        if (selectsFecha.length >= 3) {
-            await user.selectOptions(selectsFecha[0], '15');
-            await user.selectOptions(selectsFecha[1], '05');
-            await user.selectOptions(selectsFecha[2], '1995');
-        }
-
-        // Adjuntar CV PDF
-        const inputFile = formCrear.querySelector('#np-cv-upload');
-        const pdfFile = new File(['%PDF-1.4'], 'cv_sofia.pdf', { type: 'application/pdf' });
-        await user.upload(inputFile, pdfFile);
-
-        await user.click(btnSubmitCrear);
-
-        // 2. Navegar por todas las vistas del sidebar ADMIN
-        await user.click(screen.getByRole('button', {name: /Resumen y Métricas/i}));
-        await user.click(screen.getByRole('button', {name: /Bandeja sin Asignar/i}));
-        await user.click(screen.getByRole('button', {name: /Agenda de Entrevistas/i}));
-        await user.click(screen.getByRole('button', {name: /Directorio Candidatos/i}));
-        await user.click(screen.getByRole('button', {name: /Gestión de Ofertas/i}));
-        await user.click(screen.getByRole('button', {name: /Gestión de Equipo/i}));
-
-        // 3. Cerrar sesión (.btn-trello-logout)
-        await user.click(screen.getByRole('button', {name: /Salir/i}));
+        // 3. Cerrar sesión
+        await user.click(screen.getByRole('button', { name: /Salir/i }));
         expect(alCerrarSesion).toHaveBeenCalled();
     });
+
     it('cubre vistas directas del router, acciones del modal de detalle (mover etapa, reintentar IA) y confirmación de finalización', async () => {
         const user = userEvent.setup();
 
@@ -712,7 +692,6 @@ describe('DashboardPsicologo', () => {
         api.post.mockResolvedValue({ data: { ...solConErrorIa, recomendacionIa: 'Puntaje: 8/10. Excelente perfil.' } });
         api.patch.mockResolvedValue({ data: { ...solConErrorIa, estado: 'EN_PROCESO' } });
 
-        // 1. Renderizar directamente en /dashboard/ofertas y /dashboard/equipo para cubrir líneas 1068-1073
         const { unmount: unmountOfertas } = render(
             <MemoryRouter initialEntries={['/dashboard/ofertas']}>
                 <Routes>
@@ -747,7 +726,6 @@ describe('DashboardPsicologo', () => {
         );
         unmountEquipo();
 
-        // 2. Renderizar en /dashboard/kanban y abrir tarjeta con error IA y cambio de etapa en modal
         render(
             <MemoryRouter initialEntries={['/dashboard/kanban']}>
                 <Routes>
@@ -767,13 +745,11 @@ describe('DashboardPsicologo', () => {
         const tarjetaMateo = await screen.findByText('Mateo Silva');
         await user.click(tarjetaMateo.closest('.trello-card'));
 
-        // Reintentar análisis IA si aparece el botón
         const btnReintentarIa = screen.queryByRole('button', { name: /Reintentar análisis/i });
         if (btnReintentarIa) {
             await user.click(btnReintentarIa);
         }
 
-        // Mover a etapa "Finalizadas" desde el sidebar del modal para abrir confirmarModal (líneas 1663-1680)
         const botonesEtapa = Array.from(document.querySelectorAll('.trello-modal-sidebar .sidebar-action-btn'));
         const btnFinalizadas = botonesEtapa.find(b => /Finalizadas/i.test(b.textContent));
         if (btnFinalizadas) {
@@ -784,6 +760,7 @@ describe('DashboardPsicologo', () => {
             }
         }
     });
+
     it('cubre vistas por ruta directa (bandeja, calendario, candidatos) y flujo de usuario PSICOLOGO aceptando postulación desde modal', async () => {
         const user = userEvent.setup();
 
@@ -806,7 +783,6 @@ describe('DashboardPsicologo', () => {
             data: { ...solPendiente, responsableId: 5, nombreResponsable: 'Psicólogo Demo', estado: 'PENDIENTE' }
         });
 
-        // 1. Renderizar directamente en /dashboard/bandeja, /dashboard/calendario y /dashboard/candidatos
         for (const ruta of ['/dashboard/bandeja', '/dashboard/calendario', '/dashboard/candidatos']) {
             const { unmount } = render(
                 <MemoryRouter initialEntries={[ruta]}>
@@ -827,7 +803,6 @@ describe('DashboardPsicologo', () => {
             unmount();
         }
 
-        // 2. En /dashboard/bandeja abrir detalle de solicitud sin asignar y hacer clic en "Aceptar Postulación" dentro del modal
         render(
             <MemoryRouter initialEntries={['/dashboard/bandeja']}>
                 <Routes>
@@ -852,11 +827,11 @@ describe('DashboardPsicologo', () => {
             await user.click(btnAceptarModal);
         }
     });
+
     it('cubre protección de rutas por rol, manejo de errores 401/500 en fetchSolicitudes y polling de IA', async () => {
         vi.useFakeTimers();
         const alCerrarSesion = vi.fn();
 
-        // 1. Intentar entrar a /dashboard/ofertas como PSICOLOGO (dispara redirect de protección de ruta)
         api.get.mockResolvedValue({ data: [] });
         const { unmount: unmountRedirect } = render(
             <MemoryRouter initialEntries={['/dashboard/ofertas']}>
@@ -875,7 +850,6 @@ describe('DashboardPsicologo', () => {
         );
         unmountRedirect();
 
-        // 2. Simular error 401 en /solicitudes (dispara toast de sesión expirada y alCerrarSesion)
         api.get.mockRejectedValueOnce({ response: { status: 401 } });
         const { unmount: unmount401 } = render(
             <MemoryRouter initialEntries={['/dashboard']}>
@@ -896,7 +870,6 @@ describe('DashboardPsicologo', () => {
         expect(alCerrarSesion).toHaveBeenCalled();
         unmount401();
 
-        // 3. Simular solicitud en PENDIENTE sin recomendacionIa para activar el polling de 3 segundos
         api.get.mockResolvedValue({
             data: [
                 {
@@ -932,6 +905,7 @@ describe('DashboardPsicologo', () => {
         unmountPoll();
         vi.useRealTimers();
     });
+
     it('renderiza todas las vistas internas tras finalizar la carga inicial (bandeja, calendario, candidatos, ofertas y equipo)', async () => {
         const user = userEvent.setup();
         api.get.mockResolvedValue({ data: [] });
@@ -952,10 +926,8 @@ describe('DashboardPsicologo', () => {
             </MemoryRouter>
         );
 
-        // Esperar a que termine la carga inicial (loading === false)
         await screen.findByText(/Portal Administración/i);
 
-        // Navegar por cada vista del sidebar verificando que quede activa
         const btnBandeja = screen.getByRole('button', { name: /Bandeja sin Asignar/i });
         await user.click(btnBandeja);
         expect(btnBandeja).toHaveClass('active');
@@ -975,5 +947,200 @@ describe('DashboardPsicologo', () => {
         const btnEquipo = screen.getByRole('button', { name: /Gestión de Equipo/i });
         await user.click(btnEquipo);
         expect(btnEquipo).toHaveClass('active');
+    });
+
+    it('soporta rol JEFATURA en modo solo consulta sin botones de escritura, CV ni agenda', async () => {
+            const user = userEvent.setup();
+            const solAsignada = {
+                ...solicitudesMock[1],
+                urlCv: 'cv_diego.pdf',
+                meetUrl: 'https://meet.google.com/abc-defg-hij',
+                estadoReserva: 'AGENDADA'
+            };
+
+            api.get.mockImplementation((url) => {
+                if (url === '/solicitudes') return Promise.resolve({ data: [solAsignada] });
+                if (url === '/metricas/psicologos') {
+                    return Promise.resolve({
+                        data: { totalPsicologos: 1, totalAsignadasPsicologos: 1, sinAsignar: 0, psicologos: [] }
+                    });
+                }
+                return Promise.resolve({ data: [] });
+            });
+
+            render(
+                <MemoryRouter initialEntries={['/dashboard/kanban']}>
+                    <Routes>
+                        <Route
+                            path="/dashboard/*"
+                            element={
+                                <DashboardPsicologo
+                                    usuario={{ id: 8, nombre: 'Jefa Selección', rol: 'JEFATURA' }}
+                                    alCerrarSesion={vi.fn()}
+                                />
+                            }
+                        />
+                    </Routes>
+                </MemoryRouter>
+            );
+
+            expect(await screen.findByText(/Portal Jefatura/i)).toBeInTheDocument();
+            expect(screen.getAllByText(/solo consulta|solo lectura/i).length).toBeGreaterThanOrEqual(1);
+
+            // Sidebar sin vistas de escritura ni gestión
+            expect(document.querySelector('.btn-trello-create')).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Bandeja sin Asignar/i })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Gestión de Ofertas/i })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Gestión de Equipo/i })).not.toBeInTheDocument();
+
+            // Abrir detalle de tarjeta y verificar ausencia de botones de escritura o CV
+            const tarjeta = await screen.findByText('Diego Fuentes');
+            await user.click(tarjeta.closest('.trello-card'));
+
+            expect(screen.queryByRole('button', { name: /Ver CV \(PDF\)/i })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Agendar Entrevista|Reagendar Entrevista/i })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Evaluar y Finalizar/i })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Eliminar Solicitud/i })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Devolver a Bandeja/i })).not.toBeInTheDocument();
+    });
+
+    it('muestra botón Unirse a Meet y actualiza badges AGENDADA y REPROGRAMADA al agendar y reprogramar', async () => {
+            const user = userEvent.setup();
+            const meetFijo = 'https://meet.google.com/abc-defg-hij';
+            const fechaFutura = new Date(Date.now() + 86400000);
+            const fechaFuturaIso = fechaFutura.toISOString();
+            const pad = (n) => String(n).padStart(2, '0');
+            const fechaInputLocal = `${fechaFutura.getFullYear()}-${pad(fechaFutura.getMonth() + 1)}-${pad(fechaFutura.getDate())}T${pad(fechaFutura.getHours())}:${pad(fechaFutura.getMinutes())}`;
+
+            const solInicial = {
+                ...solicitudesMock[1],
+                estado: 'PENDIENTE',
+                fechaEntrevista: null,
+                meetUrl: null,
+                estadoReserva: null
+            };
+
+            api.get.mockImplementation((url) => {
+                if (url === '/solicitudes') return Promise.resolve({ data: [solInicial] });
+                return Promise.resolve({ data: [] });
+            });
+
+            api.post
+                .mockResolvedValueOnce({
+                    data: {
+                        meetUrl: meetFijo,
+                        estadoReserva: 'AGENDADA',
+                        solicitud: {
+                            ...solInicial,
+                            estado: 'EN_PROCESO',
+                            fechaEntrevista: fechaFuturaIso,
+                            meetUrl: meetFijo,
+                            estadoReserva: 'AGENDADA'
+                        }
+                    }
+                })
+                .mockResolvedValueOnce({
+                    data: {
+                        meetUrl: meetFijo,
+                        estadoReserva: 'REPROGRAMADA',
+                        solicitud: {
+                            ...solInicial,
+                            estado: 'EN_PROCESO',
+                            fechaEntrevista: fechaFuturaIso,
+                            meetUrl: meetFijo,
+                            estadoReserva: 'REPROGRAMADA'
+                        }
+                    }
+                });
+
+            render(
+                <MemoryRouter initialEntries={['/dashboard/kanban']}>
+                    <Routes>
+                        <Route
+                            path="/dashboard/*"
+                            element={
+                                <DashboardPsicologo
+                                    usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
+                                    alCerrarSesion={vi.fn()}
+                                />
+                            }
+                        />
+                    </Routes>
+                </MemoryRouter>
+            );
+
+            const tarjeta = await screen.findByText('Diego Fuentes');
+            await user.click(tarjeta.closest('.trello-card'));
+
+            await user.click(await screen.findByRole('button', { name: /Agendar Entrevista/i }));
+            const inputFecha = document.querySelector('input[type="datetime-local"]');
+            if (inputFecha) {
+                fireEvent.change(inputFecha, { target: { value: fechaInputLocal } });
+            }
+            await user.click(await screen.findByRole('button', { name: /Guardar Entrevista/i }));
+
+            await waitFor(() => {
+                expect(screen.getAllByText('AGENDADA').length).toBeGreaterThanOrEqual(1);
+            });
+            const linksMeetAgendada = screen.getAllByRole('link', { name: /Unirse a Meet/i });
+            expect(linksMeetAgendada.length).toBeGreaterThanOrEqual(1);
+            linksMeetAgendada.forEach((link) => expect(link).toHaveAttribute('href', meetFijo));
+
+                    // Reprogramar misma solicitud -> cambia a REPROGRAMADA y conserva el mismo meetUrl
+            await user.click(screen.getByRole('button', { name: /Reagendar Entrevista/i }));
+            const inputFechaReprog = document.querySelector('input[type="datetime-local"]');
+            if (inputFechaReprog) {
+                fireEvent.change(inputFechaReprog, { target: { value: fechaInputLocal } });
+            }
+            await user.click(await screen.findByRole('button', { name: /Guardar Entrevista/i }));
+
+            await waitFor(() => {
+                expect(screen.getAllByText('REPROGRAMADA').length).toBeGreaterThanOrEqual(1);
+            });
+            const linksMeetReprogramada = screen.getAllByRole('link', { name: /Unirse a Meet/i });
+            expect(linksMeetReprogramada.length).toBeGreaterThanOrEqual(1);
+            linksMeetReprogramada.forEach((link) => expect(link).toHaveAttribute('href', meetFijo));
+    });
+
+    it('maneja ERROR_CALENDAR ocultando el botón Meet y explicando el estado', async () => {
+        const user = userEvent.setup();
+        const fechaFutura = new Date(Date.now() + 86400000).toISOString();
+        const solError = {
+            ...solicitudesMock[1],
+            estado: 'EN_PROCESO',
+            fechaEntrevista: fechaFutura,
+            meetUrl: null,
+            estadoReserva: 'ERROR_CALENDAR'
+        };
+
+        api.get.mockImplementation((url) => {
+            if (url === '/solicitudes') return Promise.resolve({ data: [solError] });
+            return Promise.resolve({ data: [] });
+        });
+
+        render(
+            <MemoryRouter initialEntries={['/dashboard/kanban']}>
+                <Routes>
+                    <Route
+                        path="/dashboard/*"
+                        element={
+                            <DashboardPsicologo
+                                usuario={{ id: 1, nombre: 'Admin AquaChile', rol: 'ADMIN' }}
+                                alCerrarSesion={vi.fn()}
+                            />
+                        }
+                    />
+                </Routes>
+            </MemoryRouter>
+        );
+
+        const tarjeta = await screen.findByText('Diego Fuentes');
+        await user.click(tarjeta.closest('.trello-card'));
+
+        expect(
+            screen.getAllByText(/No se pudo crear el evento en Google Calendar; la invitación salió por correo/i).length
+        ).toBeGreaterThanOrEqual(1);
+        expect(screen.queryByRole('link', { name: /Unirse a Meet/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /Agregar a Google Calendar/i })).toBeInTheDocument();
     });
 });

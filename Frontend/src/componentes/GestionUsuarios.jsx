@@ -8,8 +8,11 @@ import api from '../services/api';
 const COLOR_ROL = {
     ADMIN: { bg: '#0284c7', text: '#e0f2fe' },
     PSICOLOGO: { bg: '#7c3aed', text: '#ede9fe' },
-    ANALISTA: { bg: '#059669', text: '#d1fae5' }
+    ANALISTA: { bg: '#059669', text: '#d1fae5' },
+    JEFATURA: { bg: '#d97706', text: '#fef3c7' }
 };
+
+const ROLES_VALIDOS = ['PSICOLOGO', 'ANALISTA', 'JEFATURA', 'ADMIN'];
 
 const FORM_INICIAL = {
     nombre: '',
@@ -19,18 +22,22 @@ const FORM_INICIAL = {
     correoNotificacion: ''
 };
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const GestionUsuarios = ({ usuarioActual }) => {
     const [usuarios, setUsuarios] = useState([]);
     const [loading, setLoading] = useState(true);
     const [busqueda, setBusqueda] = useState('');
 
     const [form, setForm] = useState(FORM_INICIAL);
+    const [erroresCrear, setErroresCrear] = useState({});
     const [guardando, setGuardando] = useState(false);
     const [mensaje, setMensaje] = useState({ tipo: '', texto: '' });
 
     // Modal Editar
     const [editModal, setEditModal] = useState({ isOpen: false, id: null });
     const [editForm, setEditForm] = useState({ nombre: '', correo: '', rol: 'PSICOLOGO', password: '' });
+    const [erroresEditar, setErroresEditar] = useState({});
     const [guardandoEdit, setGuardandoEdit] = useState(false);
 
     // Modal Eliminar
@@ -56,10 +63,95 @@ const GestionUsuarios = ({ usuarioActual }) => {
         cargarUsuarios();
     }, []);
 
+    const actualizarCampoCrear = (campo, valor) => {
+        setForm(prev => ({ ...prev, [campo]: valor }));
+        if (erroresCrear[campo]) {
+            setErroresCrear(prev => ({ ...prev, [campo]: '' }));
+        }
+    };
+
+    const actualizarCampoEditar = (campo, valor) => {
+        setEditForm(prev => ({ ...prev, [campo]: valor }));
+        if (erroresEditar[campo]) {
+            setErroresEditar(prev => ({ ...prev, [campo]: '' }));
+        }
+    };
+
+    const validarCrear = () => {
+        const errores = {};
+        const nombreLimpio = form.nombre.trim();
+        const correoLimpio = form.correo.trim();
+        const correoNotifLimpio = form.correoNotificacion.trim();
+
+        if (!nombreLimpio) {
+            errores.nombre = 'El nombre completo es obligatorio.';
+        } else if (nombreLimpio.length < 3) {
+            errores.nombre = 'El nombre debe tener al menos 3 caracteres.';
+        }
+
+        if (!correoLimpio) {
+            errores.correo = 'El correo de acceso es obligatorio.';
+        } else if (!EMAIL_REGEX.test(correoLimpio)) {
+            errores.correo = 'Ingresa un correo electrónico válido.';
+        }
+
+        if (!form.password) {
+            errores.password = 'La contraseña temporal es obligatoria.';
+        } else if (form.password.length < 6) {
+            errores.password = 'La contraseña debe tener al menos 6 caracteres.';
+        }
+
+        if (!ROLES_VALIDOS.includes(form.rol)) {
+            errores.rol = 'Selecciona un rol válido.';
+        }
+
+        if (correoNotifLimpio && !EMAIL_REGEX.test(correoNotifLimpio)) {
+            errores.correoNotificacion = 'Ingresa un correo de notificación válido.';
+        }
+
+        setErroresCrear(errores);
+        return Object.keys(errores).length === 0;
+    };
+
+    const validarEditar = () => {
+        const errores = {};
+        const nombreLimpio = editForm.nombre.trim();
+        const correoLimpio = editForm.correo.trim();
+        const passwordLimpia = editForm.password.trim();
+
+        if (!nombreLimpio) {
+            errores.nombre = 'El nombre completo es obligatorio.';
+        } else if (nombreLimpio.length < 3) {
+            errores.nombre = 'El nombre debe tener al menos 3 caracteres.';
+        }
+
+        if (!correoLimpio) {
+            errores.correo = 'El correo de acceso es obligatorio.';
+        } else if (!EMAIL_REGEX.test(correoLimpio)) {
+            errores.correo = 'Ingresa un correo electrónico válido.';
+        }
+
+        if (!ROLES_VALIDOS.includes(editForm.rol)) {
+            errores.rol = 'Selecciona un rol válido.';
+        }
+
+        if (passwordLimpia && passwordLimpia.length < 6) {
+            errores.password = 'La nueva contraseña debe tener al menos 6 caracteres.';
+        }
+
+        setErroresEditar(errores);
+        return Object.keys(errores).length === 0;
+    };
+
     const handleCrear = async (e) => {
         e.preventDefault();
-        setGuardando(true);
         setMensaje({ tipo: '', texto: '' });
+
+        if (!validarCrear()) {
+            return;
+        }
+
+        setGuardando(true);
 
         const payload = {
             nombre: form.nombre.trim(),
@@ -78,6 +170,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
                     : `Cuenta creada para ${data.nombre} (${data.rol}). Ya puede iniciar sesión.`
             });
             setForm(FORM_INICIAL);
+            setErroresCrear({});
             await cargarUsuarios();
         } catch (error) {
             setMensaje({
@@ -90,6 +183,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
     };
 
     const abrirEditar = (u) => {
+        setErroresEditar({});
         setEditForm({
             nombre: u.nombre || '',
             correo: u.correo || '',
@@ -101,8 +195,13 @@ const GestionUsuarios = ({ usuarioActual }) => {
 
     const handleEditarSubmit = async (e) => {
         e.preventDefault();
-        setGuardandoEdit(true);
         setMensaje({ tipo: '', texto: '' });
+
+        if (!validarEditar()) {
+            return;
+        }
+
+        setGuardandoEdit(true);
 
         const payload = {
             nombre: editForm.nombre.trim(),
@@ -114,6 +213,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
         try {
             await api.put(`/usuarios/${editModal.id}`, payload);
             setEditModal({ isOpen: false, id: null });
+            setErroresEditar({});
             setMensaje({ tipo: 'ok', texto: 'Datos del usuario actualizados correctamente.' });
             await cargarUsuarios();
         } catch (error) {
@@ -164,7 +264,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
             <div className="overview-welcome">
                 <div>
                     <h1>Gestión de Equipo</h1>
-                    <p>Administra las cuentas internas de administradores, psicólogos y analistas del portal.</p>
+                    <p>Administra las cuentas internas de administradores, psicólogos, analistas y jefatura del portal.</p>
                 </div>
             </div>
 
@@ -182,65 +282,103 @@ const GestionUsuarios = ({ usuarioActual }) => {
                         <p>Crea la cuenta y, si indicas un correo de notificación, enviaremos las credenciales automáticamente.</p>
                     </div>
 
-                    <form onSubmit={handleCrear} className="create-modal-form">
+                    <form onSubmit={handleCrear} className="create-modal-form" noValidate>
                         <div className="create-field">
-                            <label>Nombre Completo <span>*</span></label>
+                            <label htmlFor="usr-nombre">Nombre Completo <span>*</span></label>
                             <input
+                                id="usr-nombre"
                                 type="text"
                                 value={form.nombre}
-                                onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+                                onChange={(e) => actualizarCampoCrear('nombre', e.target.value)}
                                 placeholder="Ej: María Victoria Bustamante"
-                                required
+                                className={erroresCrear.nombre ? 'field-input-error' : ''}
+                                aria-invalid={Boolean(erroresCrear.nombre)}
                             />
+                            {erroresCrear.nombre && (
+                                <span className="field-inline-error" role="alert">
+                                    <FiAlertCircle /> {erroresCrear.nombre}
+                                </span>
+                            )}
                         </div>
 
                         <div className="create-field">
-                            <label>Correo de Acceso (Cuenta) <span>*</span></label>
+                            <label htmlFor="usr-correo">Correo de Acceso (Cuenta) <span>*</span></label>
                             <input
+                                id="usr-correo"
                                 type="email"
                                 value={form.correo}
-                                onChange={(e) => setForm({ ...form, correo: e.target.value })}
+                                onChange={(e) => actualizarCampoCrear('correo', e.target.value)}
                                 placeholder="psicologa@aquachile.cl"
-                                required
+                                className={erroresCrear.correo ? 'field-input-error' : ''}
+                                aria-invalid={Boolean(erroresCrear.correo)}
                             />
+                            {erroresCrear.correo && (
+                                <span className="field-inline-error" role="alert">
+                                    <FiAlertCircle /> {erroresCrear.correo}
+                                </span>
+                            )}
                         </div>
 
                         <div className="create-form-grid-2">
                             <div className="create-field">
-                                <label>Contraseña Temporal <span>*</span></label>
+                                <label htmlFor="usr-password">Contraseña Temporal <span>*</span></label>
                                 <input
+                                    id="usr-password"
                                     type="password"
                                     value={form.password}
-                                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                                    onChange={(e) => actualizarCampoCrear('password', e.target.value)}
                                     placeholder="Mínimo 6 caracteres"
-                                    minLength={6}
-                                    required
+                                    className={erroresCrear.password ? 'field-input-error' : ''}
+                                    aria-invalid={Boolean(erroresCrear.password)}
                                 />
+                                {erroresCrear.password && (
+                                    <span className="field-inline-error" role="alert">
+                                        <FiAlertCircle /> {erroresCrear.password}
+                                    </span>
+                                )}
                             </div>
                             <div className="create-field">
-                                <label>Rol en el Sistema <span>*</span></label>
+                                <label htmlFor="usr-rol">Rol en el Sistema <span>*</span></label>
                                 <select
+                                    id="usr-rol"
                                     value={form.rol}
-                                    onChange={(e) => setForm({ ...form, rol: e.target.value })}
+                                    onChange={(e) => actualizarCampoCrear('rol', e.target.value)}
+                                    className={erroresCrear.rol ? 'field-input-error' : ''}
+                                    aria-invalid={Boolean(erroresCrear.rol)}
                                 >
                                     <option value="PSICOLOGO">PSICOLOGO</option>
                                     <option value="ANALISTA">ANALISTA</option>
+                                    <option value="JEFATURA">JEFATURA</option>
                                     <option value="ADMIN">ADMIN</option>
                                 </select>
+                                {erroresCrear.rol && (
+                                    <span className="field-inline-error" role="alert">
+                                        <FiAlertCircle /> {erroresCrear.rol}
+                                    </span>
+                                )}
                             </div>
                         </div>
 
                         <div className="create-field">
-                            <label><FiMail /> Correo para enviar credenciales (Opcional)</label>
+                            <label htmlFor="usr-correo-notif"><FiMail /> Correo para enviar credenciales (Opcional)</label>
                             <input
+                                id="usr-correo-notif"
                                 type="email"
                                 value={form.correoNotificacion}
-                                onChange={(e) => setForm({ ...form, correoNotificacion: e.target.value })}
+                                onChange={(e) => actualizarCampoCrear('correoNotificacion', e.target.value)}
                                 placeholder="correo.personal@gmail.com"
+                                className={erroresCrear.correoNotificacion ? 'field-input-error' : ''}
+                                aria-invalid={Boolean(erroresCrear.correoNotificacion)}
                             />
-                            <span className="field-helper-hint">
-                                Se enviará un correo con el usuario y la contraseña temporal a esta dirección.
-                            </span>
+                            {erroresCrear.correoNotificacion ? (
+                                <span className="field-inline-error" role="alert">
+                                    <FiAlertCircle /> {erroresCrear.correoNotificacion}
+                                </span>
+                            ) : (
+                                <span className="field-helper-hint">
+                                    Se enviará un correo con el usuario y la contraseña temporal a esta dirección.
+                                </span>
+                            )}
                         </div>
 
                         <div className="create-modal-footer">
@@ -260,6 +398,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
                         <li><strong>ADMIN:</strong> Control total del sistema, métricas del equipo, ofertas laborales, usuarios y agenda global.</li>
                         <li><strong>PSICOLOGO:</strong> Acepta postulaciones desde la bandeja, gestiona su Kanban personal, agenda sus entrevistas y emite dictámenes.</li>
                         <li><strong>ANALISTA:</strong> Supervisión en modo lectura de métricas globales, tablero Kanban, directorio de candidatos y registro de postulaciones.</li>
+                        <li><strong>JEFATURA:</strong> Consulta de métricas y plazos, supervisión del tablero y bitácora en modo solo lectura, sin modificar ni descargar documentos confidenciales.</li>
                     </ul>
                 </section>
             </div>
@@ -370,46 +509,76 @@ const GestionUsuarios = ({ usuarioActual }) => {
                             </button>
                         </div>
 
-                        <form onSubmit={handleEditarSubmit} className="create-modal-form">
+                        <form onSubmit={handleEditarSubmit} className="create-modal-form" noValidate>
                             <div className="create-field">
-                                <label>Nombre Completo <span>*</span></label>
+                                <label htmlFor="edit-usr-nombre">Nombre Completo <span>*</span></label>
                                 <input
+                                    id="edit-usr-nombre"
                                     type="text"
                                     value={editForm.nombre}
-                                    onChange={(e) => setEditForm({ ...editForm, nombre: e.target.value })}
-                                    required
+                                    onChange={(e) => actualizarCampoEditar('nombre', e.target.value)}
+                                    className={erroresEditar.nombre ? 'field-input-error' : ''}
+                                    aria-invalid={Boolean(erroresEditar.nombre)}
                                 />
+                                {erroresEditar.nombre && (
+                                    <span className="field-inline-error" role="alert">
+                                        <FiAlertCircle /> {erroresEditar.nombre}
+                                    </span>
+                                )}
                             </div>
                             <div className="create-field">
-                                <label>Correo de Acceso <span>*</span></label>
+                                <label htmlFor="edit-usr-correo">Correo de Acceso <span>*</span></label>
                                 <input
+                                    id="edit-usr-correo"
                                     type="email"
                                     value={editForm.correo}
-                                    onChange={(e) => setEditForm({ ...editForm, correo: e.target.value })}
-                                    required
+                                    onChange={(e) => actualizarCampoEditar('correo', e.target.value)}
+                                    className={erroresEditar.correo ? 'field-input-error' : ''}
+                                    aria-invalid={Boolean(erroresEditar.correo)}
                                 />
+                                {erroresEditar.correo && (
+                                    <span className="field-inline-error" role="alert">
+                                        <FiAlertCircle /> {erroresEditar.correo}
+                                    </span>
+                                )}
                             </div>
                             <div className="create-form-grid-2">
                                 <div className="create-field">
-                                    <label>Rol <span>*</span></label>
+                                    <label htmlFor="edit-usr-rol">Rol <span>*</span></label>
                                     <select
+                                        id="edit-usr-rol"
                                         value={editForm.rol}
-                                        onChange={(e) => setEditForm({ ...editForm, rol: e.target.value })}
+                                        onChange={(e) => actualizarCampoEditar('rol', e.target.value)}
+                                        className={erroresEditar.rol ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresEditar.rol)}
                                     >
                                         <option value="PSICOLOGO">PSICOLOGO</option>
                                         <option value="ANALISTA">ANALISTA</option>
+                                        <option value="JEFATURA">JEFATURA</option>
                                         <option value="ADMIN">ADMIN</option>
                                     </select>
+                                    {erroresEditar.rol && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEditar.rol}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="create-field">
-                                    <label>Nueva Contraseña (Opcional)</label>
+                                    <label htmlFor="edit-usr-password">Nueva Contraseña (Opcional)</label>
                                     <input
+                                        id="edit-usr-password"
                                         type="password"
                                         value={editForm.password}
-                                        onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
+                                        onChange={(e) => actualizarCampoEditar('password', e.target.value)}
                                         placeholder="Dejar vacío para mantener"
-                                        minLength={6}
+                                        className={erroresEditar.password ? 'field-input-error' : ''}
+                                        aria-invalid={Boolean(erroresEditar.password)}
                                     />
+                                    {erroresEditar.password && (
+                                        <span className="field-inline-error" role="alert">
+                                            <FiAlertCircle /> {erroresEditar.password}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
