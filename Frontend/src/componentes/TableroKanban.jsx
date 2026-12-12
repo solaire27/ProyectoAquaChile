@@ -3,7 +3,7 @@ import {
     FiSearch, FiClock, FiCpu, FiAlignLeft,
     FiFilter, FiX, FiLayers, FiAlertTriangle, FiInbox,
     FiCalendar, FiLock, FiUserCheck, FiInfo, FiArchive,
-    FiArrowRight, FiCheckCircle
+    FiArrowRight, FiCheckCircle, FiVideo
 } from 'react-icons/fi';
 import { analizarEstadoIa } from '../utils/iaHelper';
 
@@ -13,6 +13,56 @@ const OPCIONES_FECHA = [
     { key: 'SEMANA', label: 'Últimos 7 días' },
     { key: 'MES', label: 'Este mes' }
 ];
+
+const obtenerBadgeReservaKanban = (estadoReserva) => {
+    if (!estadoReserva) return null;
+    if (estadoReserva === 'AGENDADA') {
+        return {
+            texto: 'AGENDADA',
+            style: {
+                display: 'inline-block',
+                padding: '2px 7px',
+                borderRadius: '999px',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                color: '#6ee7b7',
+                border: '1px solid rgba(16, 185, 129, 0.4)'
+            }
+        };
+    }
+    if (estadoReserva === 'REPROGRAMADA') {
+        return {
+            texto: 'REPROGRAMADA',
+            style: {
+                display: 'inline-block',
+                padding: '2px 7px',
+                borderRadius: '999px',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                color: '#7dd3fc',
+                border: '1px solid rgba(56, 189, 248, 0.4)'
+            }
+        };
+    }
+    if (estadoReserva === 'ERROR_CALENDAR') {
+        return {
+            texto: 'ERROR_CALENDAR — No se pudo crear el evento en Google Calendar; la invitación salió por correo',
+            style: {
+                display: 'inline-block',
+                padding: '3px 7px',
+                borderRadius: '6px',
+                fontSize: '10.5px',
+                fontWeight: 600,
+                backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                color: '#fca5a5',
+                border: '1px solid rgba(239, 68, 68, 0.4)'
+            }
+        };
+    }
+    return null;
+};
 
 const TableroKanban = ({
     solicitudes = [],
@@ -41,7 +91,6 @@ const TableroKanban = ({
     const [columnaDragOver, setColumnaDragOver] = useState(null);
     const [mostrarInfoFinalizadas, setMostrarInfoFinalizadas] = useState(false);
 
-    // Base ajustada al psicólogo seleccionado para que los contadores de área sean precisos
     const baseSegunPsicologo = useMemo(() => {
         if (!mostrarFiltroPsicologo || filtroPsicologo === 'TODOS') {
             return solicitudes;
@@ -321,6 +370,7 @@ const TableroKanban = ({
                                             ((sol.estado === 'PENDIENTE' || sol.estado === 'EN_PROCESO') &&
                                                 infoIa.estado === 'pendiente');
                                         const bloqueada = soloLectura || sol.estado === 'FINALIZADA';
+                                        const badgeReserva = obtenerBadgeReservaKanban(sol.estadoReserva);
 
                                         return (
                                             <div
@@ -375,6 +425,32 @@ const TableroKanban = ({
                                                                 minute: '2-digit'
                                                             })}
                                                         </span>
+                                                    </div>
+                                                )}
+
+                                                {badgeReserva && (
+                                                    <div style={{ marginBottom: '8px' }}>
+                                                        <span
+                                                            className={`reserva-status-badge reserva-${sol.estadoReserva.toLowerCase()}`}
+                                                            style={badgeReserva.style}
+                                                        >
+                                                            {badgeReserva.texto}
+                                                        </span>
+                                                    </div>
+                                                )}
+
+                                                {sol.estado === 'EN_PROCESO' && sol.meetUrl && (
+                                                    <div style={{ marginBottom: '8px' }}>
+                                                        <a
+                                                            href={sol.meetUrl}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="btn-agenda-gcal"
+                                                            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', padding: '4px 10px' }}
+                                                            onClick={(e) => e.stopPropagation()}
+                                                        >
+                                                            <FiVideo /> Unirse a Meet
+                                                        </a>
                                                     </div>
                                                 )}
 

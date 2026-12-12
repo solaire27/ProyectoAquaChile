@@ -300,9 +300,11 @@ const PostulacionPublica = () => {
                                     placeholder="12345678-9"
                                     maxLength={12}
                                     className={erroresCampos.rut ? 'input-error' : ''}
+                                    aria-invalid={Boolean(erroresCampos.rut)}
+                                    aria-describedby={erroresCampos.rut ? 'postulacionpublica-erroresCampos-rut-error' : undefined}
                                 />
                                 {erroresCampos.rut && (
-                                    <span className="error-message">
+                                    <span id="postulacionpublica-erroresCampos-rut-error" className="error-message" role="alert">
                                         <FiAlertCircle className="error-icon" /> {erroresCampos.rut}
                                     </span>
                                 )}
@@ -317,9 +319,11 @@ const PostulacionPublica = () => {
                                     onChange={handleChange}
                                     placeholder="Ej: María González"
                                     className={erroresCampos.nombre ? 'input-error' : ''}
+                                    aria-invalid={Boolean(erroresCampos.nombre)}
+                                    aria-describedby={erroresCampos.nombre ? 'postulacionpublica-erroresCampos-nombre-error' : undefined}
                                 />
                                 {erroresCampos.nombre && (
-                                    <span className="error-message">
+                                    <span id="postulacionpublica-erroresCampos-nombre-error" className="error-message" role="alert">
                                         <FiAlertCircle className="error-icon" /> {erroresCampos.nombre}
                                     </span>
                                 )}
@@ -340,7 +344,7 @@ const PostulacionPublica = () => {
                                     }}
                                 />
                                 {erroresCampos.fechaNacimiento && (
-                                    <span className="error-message">
+                                    <span id="postulacionpublica-erroresCampos-fechaNacimiento-error" className="error-message" role="alert">
                                         <FiAlertCircle className="error-icon" /> {erroresCampos.fechaNacimiento}
                                     </span>
                                 )}
@@ -356,9 +360,11 @@ const PostulacionPublica = () => {
                                     placeholder="+56912345678"
                                     maxLength={15}
                                     className={erroresCampos.telefono ? 'input-error' : ''}
+                                    aria-invalid={Boolean(erroresCampos.telefono)}
+                                    aria-describedby={erroresCampos.telefono ? 'postulacionpublica-erroresCampos-telefono-error' : undefined}
                                 />
                                 {erroresCampos.telefono && (
-                                    <span className="error-message">
+                                    <span id="postulacionpublica-erroresCampos-telefono-error" className="error-message" role="alert">
                                         <FiAlertCircle className="error-icon" /> {erroresCampos.telefono}
                                     </span>
                                 )}
@@ -375,9 +381,11 @@ const PostulacionPublica = () => {
                                 onChange={handleChange}
                                 placeholder="ejemplo@correo.com"
                                 className={erroresCampos.correo ? 'input-error' : ''}
+                                aria-invalid={Boolean(erroresCampos.correo)}
+                                aria-describedby={erroresCampos.correo ? 'postulacionpublica-erroresCampos-correo-error' : undefined}
                             />
                             {erroresCampos.correo && (
-                                <span className="error-message">
+                                <span id="postulacionpublica-erroresCampos-correo-error" className="error-message" role="alert">
                                     <FiAlertCircle className="error-icon" /> {erroresCampos.correo}
                                 </span>
                             )}
@@ -440,7 +448,7 @@ const PostulacionPublica = () => {
                                 </label>
                             </div>
                             {erroresCampos.cvFile && (
-                                <span className="error-message">
+                                <span id="postulacionpublica-erroresCampos-cvFile-error" className="error-message" role="alert">
                                     <FiAlertCircle className="error-icon" /> {erroresCampos.cvFile}
                                 </span>
                             )}

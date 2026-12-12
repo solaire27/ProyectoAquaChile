@@ -299,9 +299,11 @@ const NuevaPostulacion = ({
                                 placeholder="12345678-9"
                                 maxLength={12}
                                 className={erroresCampos.rut ? 'field-input-error' : ''}
+                                aria-invalid={Boolean(erroresCampos.rut)}
+                                aria-describedby={erroresCampos.rut ? 'nuevapostulacion-erroresCampos-rut-error' : undefined}
                             />
                             {erroresCampos.rut && (
-                                <span className="field-inline-error">
+                                <span id="nuevapostulacion-erroresCampos-rut-error" className="field-inline-error" role="alert">
                                     <FiAlertCircle /> {erroresCampos.rut}
                                 </span>
                             )}
@@ -319,9 +321,11 @@ const NuevaPostulacion = ({
                                 onChange={handleChange}
                                 placeholder="Ej: María González"
                                 className={erroresCampos.nombre ? 'field-input-error' : ''}
+                                aria-invalid={Boolean(erroresCampos.nombre)}
+                                aria-describedby={erroresCampos.nombre ? 'nuevapostulacion-erroresCampos-nombre-error' : undefined}
                             />
                             {erroresCampos.nombre && (
-                                <span className="field-inline-error">
+                                <span id="nuevapostulacion-erroresCampos-nombre-error" className="field-inline-error" role="alert">
                                     <FiAlertCircle /> {erroresCampos.nombre}
                                 </span>
                             )}
@@ -345,7 +349,7 @@ const NuevaPostulacion = ({
                                 }}
                             />
                             {erroresCampos.fechaNacimiento && (
-                                <span className="field-inline-error">
+                                <span id="nuevapostulacion-erroresCampos-fechaNacimiento-error" className="field-inline-error" role="alert">
                                     <FiAlertCircle /> {erroresCampos.fechaNacimiento}
                                 </span>
                             )}
@@ -364,9 +368,11 @@ const NuevaPostulacion = ({
                                 placeholder="+56912345678"
                                 maxLength={15}
                                 className={erroresCampos.telefono ? 'field-input-error' : ''}
+                                aria-invalid={Boolean(erroresCampos.telefono)}
+                                aria-describedby={erroresCampos.telefono ? 'nuevapostulacion-erroresCampos-telefono-error' : undefined}
                             />
                             {erroresCampos.telefono && (
-                                <span className="field-inline-error">
+                                <span id="nuevapostulacion-erroresCampos-telefono-error" className="field-inline-error" role="alert">
                                     <FiAlertCircle /> {erroresCampos.telefono}
                                 </span>
                             )}
@@ -385,9 +391,11 @@ const NuevaPostulacion = ({
                             onChange={handleChange}
                             placeholder="ejemplo@correo.com"
                             className={erroresCampos.correo ? 'field-input-error' : ''}
+                            aria-invalid={Boolean(erroresCampos.correo)}
+                            aria-describedby={erroresCampos.correo ? 'nuevapostulacion-erroresCampos-correo-error' : undefined}
                         />
                         {erroresCampos.correo && (
-                            <span className="field-inline-error">
+                            <span id="nuevapostulacion-erroresCampos-correo-error" className="field-inline-error" role="alert">
                                 <FiAlertCircle /> {erroresCampos.correo}
                             </span>
                         )}
@@ -462,7 +470,7 @@ const NuevaPostulacion = ({
                             </div>
                         </label>
                         {erroresCampos.cvFile && (
-                            <span className="field-inline-error">
+                            <span id="nuevapostulacion-erroresCampos-cvFile-error" className="field-inline-error" role="alert">
                                 <FiAlertCircle /> {erroresCampos.cvFile}
                             </span>
                         )}

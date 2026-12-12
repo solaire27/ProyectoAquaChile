@@ -30,6 +30,8 @@ const solicitudes = [
         responsableId: 10,
         nombreResponsable: 'Psicóloga Ana',
         fechaEntrevista: new Date(Date.now() + 86400000).toISOString(),
+        meetUrl: 'https://meet.google.com/abc-defg-hij',
+        estadoReserva: 'AGENDADA',
         recomendacionIa: 'Puntaje: 9/10. Excelente.',
         observaciones: 'Buen candidato',
         fechaSolicitud: new Date().toISOString()
@@ -37,7 +39,7 @@ const solicitudes = [
 ];
 
 describe('TableroKanban', () => {
-    it('renderiza columnas, tarjetas, filtros, popover de finalizadas y ejecuta drag and drop', async () => {
+    it('renderiza columnas, tarjetas, enlace Meet, badge de reserva, filtros y drag and drop', async () => {
         const user = userEvent.setup();
         const setBusqueda = vi.fn();
         const setFiltroFamilia = vi.fn();
@@ -75,6 +77,10 @@ describe('TableroKanban', () => {
 
         expect(screen.getByText('Camila Soto')).toBeInTheDocument();
         expect(screen.getByText('Diego Fuentes')).toBeInTheDocument();
+        expect(screen.getByText('AGENDADA')).toBeInTheDocument();
+
+        const linkMeet = screen.getByRole('link', { name: /Unirse a Meet/i });
+        expect(linkMeet).toHaveAttribute('href', 'https://meet.google.com/abc-defg-hij');
 
         const btnInfo = document.querySelector('.info-bubble-btn');
         if (btnInfo) {
@@ -87,14 +93,12 @@ describe('TableroKanban', () => {
             await user.click(btnFinalizadas);
             expect(onIrAFinalizadas).toHaveBeenCalled();
         }
-        // Filtros y botón limpiar filtros
+
         await user.click(screen.getByRole('button', { name: /Limpiar filtros/i }));
         expect(setBusqueda).toHaveBeenCalledWith('');
         expect(setFiltroFamilia).toHaveBeenCalledWith('TODAS');
         expect(setFiltroFecha).toHaveBeenCalledWith('TODAS');
 
-
-        // Drag & Drop entre columnas
         const tarjetas = document.querySelectorAll('.trello-card');
         const listas = document.querySelectorAll('.trello-list');
         const dataTransfer = {
@@ -110,18 +114,26 @@ describe('TableroKanban', () => {
 
         expect(onDropTarjeta).toHaveBeenCalledWith('1', 'NUEVA_POSTULACION', 'PENDIENTE');
 
-        // Clic para abrir detalle
         await user.click(tarjetas[0]);
         expect(onSeleccionar).toHaveBeenCalledWith(solicitudes[0]);
     });
 
-    it('bloquea arrastre y muestra insignia en modo solo lectura', () => {
+    it('bloquea arrastre en modo solo lectura (JEFATURA/ANALISTA) y muestra badge ERROR_CALENDAR sin botón Meet', () => {
+        const onDropTarjeta = vi.fn();
+        const solErrorCalendar = [
+            {
+                ...solicitudes[1],
+                meetUrl: null,
+                estadoReserva: 'ERROR_CALENDAR'
+            }
+        ];
+
         render(
             <TableroKanban
-                solicitudes={[]}
-                solicitudesFiltradas={[]}
+                solicitudes={solErrorCalendar}
+                solicitudesFiltradas={solErrorCalendar}
                 columnas={columnas}
-                areasDisponibles={['Operativo']}
+                areasDisponibles={['TI']}
                 obtenerColorFamilia={() => ({ bg: '#0284c7', text: '#fff' })}
                 busqueda=""
                 setBusqueda={vi.fn()}
@@ -129,13 +141,23 @@ describe('TableroKanban', () => {
                 setFiltroFamilia={vi.fn()}
                 filtroFecha="TODAS"
                 setFiltroFecha={vi.fn()}
-                obtenerIniciales={() => 'AC'}
+                obtenerIniciales={() => 'DF'}
                 soloLectura={true}
                 onSeleccionarSolicitud={vi.fn()}
-                onDropTarjeta={vi.fn()}
+                onDropTarjeta={onDropTarjeta}
             />
         );
 
         expect(screen.getByText(/Vista Solo Lectura/i)).toBeInTheDocument();
+        expect(
+            screen.getByText(/No se pudo crear el evento en Google Calendar; la invitación salió por correo/i)
+        ).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: /Unirse a Meet/i })).not.toBeInTheDocument();
+
+        const tarjeta = document.querySelector('.trello-card');
+        expect(tarjeta).toHaveAttribute('draggable', 'false');
+        const listas = document.querySelectorAll('.trello-list');
+        fireEvent.drop(listas[1]);
+        expect(onDropTarjeta).not.toHaveBeenCalled();
     });
 });

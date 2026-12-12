@@ -24,6 +24,7 @@ Backend/target/
 Frontend/node_modules/
 Frontend/dist/
 Frontend/build/
+Frontend/coverage/
 npm-debug.log*
 *.pdf
 

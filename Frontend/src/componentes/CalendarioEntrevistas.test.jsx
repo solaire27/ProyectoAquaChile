@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import CalendarioEntrevistas from './CalendarioEntrevistas';
 
 describe('CalendarioEntrevistas', () => {
-    it('muestra las entrevistas del día actual, permite filtrar por evaluador y ver ficha', async () => {
+    it('muestra enlace Unirse a Meet y badge AGENDADA cuando existe meetUrl', async () => {
         const user = userEvent.setup();
         const onSeleccionar = vi.fn();
         const hoyIso = new Date().toISOString();
@@ -18,6 +18,8 @@ describe('CalendarioEntrevistas', () => {
                 fechaEntrevista: hoyIso,
                 duracionEntrevistaMinutos: 45,
                 modalidadEntrevista: 'Online (Google Meet)',
+                meetUrl: 'https://meet.google.com/xyz-1234-uvw',
+                estadoReserva: 'AGENDADA',
                 nombreResponsable: 'Psicóloga Ana',
                 notasEntrevista: 'Enlace enviado por correo'
             }
@@ -36,12 +38,50 @@ describe('CalendarioEntrevistas', () => {
         expect(screen.getByRole('heading', { name: /Agenda de Entrevistas/i })).toBeInTheDocument();
         expect(screen.getAllByText(/Mateo Silva/).length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText('Enlace enviado por correo')).toBeInTheDocument();
+        expect(screen.getByText('AGENDADA')).toBeInTheDocument();
+
+        const linkMeet = screen.getByRole('link', { name: /Unirse a Meet/i });
+        expect(linkMeet).toHaveAttribute('href', 'https://meet.google.com/xyz-1234-uvw');
+        expect(screen.queryByRole('link', { name: /Agregar a Google Calendar/i })).not.toBeInTheDocument();
 
         await user.click(screen.getByRole('button', { name: /Ver Ficha/i }));
         expect(onSeleccionar).toHaveBeenCalledWith(solicitudes[0]);
 
-        // Navegación mensual
         await user.click(screen.getByTitle('Mes siguiente'));
         await user.click(screen.getByRole('button', { name: 'Hoy' }));
+    });
+
+    it('muestra Agregar a Google Calendar como respaldo y explica ERROR_CALENDAR cuando meetUrl es null', () => {
+        const hoyIso = new Date().toISOString();
+        const solicitudes = [
+            {
+                id: 51,
+                nombreCandidato: 'Laura Méndez',
+                cargo: 'Analista Contable',
+                familiaCargo: 'Administrativo',
+                fechaEntrevista: hoyIso,
+                duracionEntrevistaMinutos: 30,
+                modalidadEntrevista: 'Online (Google Meet)',
+                meetUrl: null,
+                estadoReserva: 'ERROR_CALENDAR',
+                nombreResponsable: 'Psicóloga Ana'
+            }
+        ];
+
+        render(
+            <CalendarioEntrevistas
+                solicitudes={solicitudes}
+                esAdmin={false}
+                obtenerColorFamilia={() => ({ bg: '#d97706', text: '#fff' })}
+                obtenerIniciales={() => 'LM'}
+                onSeleccionarSolicitud={vi.fn()}
+            />
+        );
+
+        expect(screen.queryByRole('link', { name: /Unirse a Meet/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /Agregar a Google Calendar/i })).toBeInTheDocument();
+        expect(
+            screen.getByText(/No se pudo crear el evento en Google Calendar; la invitación salió por correo/i)
+        ).toBeInTheDocument();
     });
 });
