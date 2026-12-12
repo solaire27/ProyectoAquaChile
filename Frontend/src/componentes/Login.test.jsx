@@ -7,7 +7,8 @@ import api from '../services/api';
 
 vi.mock('../services/api', () => ({
     default: {
-        post: vi.fn()
+        post: vi.fn(),
+        get: vi.fn()
     }
 }));
 
@@ -15,6 +16,8 @@ describe('Login', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         localStorage.clear();
+        // Por defecto el backend NO tiene habilitado Entra ID
+        api.get.mockResolvedValue({ data: { habilitado: false } });
     });
 
     it('inicia sesión correctamente, guarda el token y redirige a /dashboard', async () => {
@@ -26,7 +29,7 @@ describe('Login', () => {
                 token: 'token-abc',
                 id: 1,
                 nombre: 'Camila Soto',
-                correo: 'camila@aquachile.com',
+                correo: 'camila@aquachile.cl',
                 rol: 'PSICOLOGO'
             }
         });
@@ -40,13 +43,13 @@ describe('Login', () => {
             </MemoryRouter>
         );
 
-        await user.type(screen.getByPlaceholderText('ejemplo@aquachile.com'), 'camila@aquachile.com');
+        await user.type(screen.getByPlaceholderText('ejemplo@aquachile.cl'), 'camila@aquachile.cl');
         await user.type(screen.getByPlaceholderText('••••••••'), '123456');
         await user.click(screen.getByRole('button', { name: /Ingresar al Sistema/i }));
 
         await waitFor(() => {
             expect(api.post).toHaveBeenCalledWith('/auth/login', {
-                correo: 'camila@aquachile.com',
+                correo: 'camila@aquachile.cl',
                 password: '123456'
             });
         });
@@ -55,7 +58,7 @@ describe('Login', () => {
         expect(alAutenticar).toHaveBeenCalledWith({
             id: 1,
             nombre: 'Camila Soto',
-            correo: 'camila@aquachile.com',
+            correo: 'camila@aquachile.cl',
             rol: 'PSICOLOGO'
         });
         expect(screen.getByRole('heading', { name: 'Panel Principal' })).toBeInTheDocument();
@@ -71,7 +74,7 @@ describe('Login', () => {
             </MemoryRouter>
         );
 
-        await user.type(screen.getByPlaceholderText('ejemplo@aquachile.com'), 'malo@aquachile.com');
+        await user.type(screen.getByPlaceholderText('ejemplo@aquachile.cl'), 'malo@aquachile.cl');
         await user.type(screen.getByPlaceholderText('••••••••'), 'wrong');
         await user.click(screen.getByRole('button', { name: /Ingresar al Sistema/i }));
 
@@ -94,45 +97,38 @@ describe('Login', () => {
         expect(api.post).not.toHaveBeenCalled();
     });
 
-    it('permite iniciar sesión mediante Microsoft Entra ID (simulado) seleccionando cuenta corporativa', async () => {
+    it('muestra "Credenciales inválidas." cuando el backend responde 401', async () => {
         const user = userEvent.setup();
-        const alAutenticar = vi.fn();
-        api.post.mockRejectedValueOnce(new Error('Endpoint Entra ID simulado en frontend'));
+        api.post.mockRejectedValue({ response: { status: 401, data: { message: 'Credenciales inválidas' } } });
 
         render(
-            <MemoryRouter initialEntries={['/login']}>
-                <Routes>
-                    <Route path="/login" element={<Login alAutenticar={alAutenticar} />} />
-                    <Route path="/dashboard" element={<h1>Panel Principal</h1>} />
-                </Routes>
+            <MemoryRouter>
+                <Login alAutenticar={vi.fn()} />
             </MemoryRouter>
         );
 
-        await user.click(screen.getByRole('button', { name: /Continuar con Microsoft Entra ID/i }));
-        expect(await screen.findByText(/aquachile.onmicrosoft.com/i)).toBeInTheDocument();
+        await user.type(screen.getByPlaceholderText('ejemplo@aquachile.cl'), 'malo@aquachile.cl');
+        await user.type(screen.getByPlaceholderText('••••••••'), 'wrong');
+        await user.click(screen.getByRole('button', { name: /Ingresar al Sistema/i }));
 
-        await user.click(screen.getByRole('button', { name: /Carlos Mendoza/i }));
-
-        await waitFor(() => {
-            expect(alAutenticar).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    nombre: 'Carlos Mendoza',
-                    correo: 'carlos.mendoza@aquachile.com',
-                    rol: 'ADMIN',
-                    proveedorAuth: 'MICROSOFT_ENTRA_ID'
-                })
-            );
-        });
-
-        expect(localStorage.getItem('token')).toContain('entra-id-sso-admin');
-        expect(screen.getByRole('heading', { name: 'Panel Principal' })).toBeInTheDocument();
+        expect(await screen.findByText('Credenciales inválidas.')).toBeInTheDocument();
     });
 
-    it('valida el dominio @aquachile.com y permite autenticar cuenta personalizada en Microsoft Entra ID', async () => {
-        const user = userEvent.setup();
-        const alAutenticar = vi.fn();
-        api.post.mockRejectedValueOnce(new Error('Simulado'));
+    it('no muestra el botón de Entra ID si el backend no lo habilita o falla /config', async () => {
+        api.get.mockRejectedValueOnce({ response: { status: 404 } });
 
+        render(
+            <MemoryRouter>
+                <Login alAutenticar={vi.fn()} />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => expect(api.get).toHaveBeenCalledWith('/auth/entra-id/config'));
+        expect(screen.queryByRole('button', { name: /Microsoft Entra ID/i })).not.toBeInTheDocument();
+    });
+
+    const renderConEntra = (alAutenticar = vi.fn()) => {
+        api.get.mockResolvedValue({ data: { habilitado: true, simulado: true, dominioPermitido: 'aquachile.cl' } });
         render(
             <MemoryRouter initialEntries={['/login']}>
                 <Routes>
@@ -141,29 +137,93 @@ describe('Login', () => {
                 </Routes>
             </MemoryRouter>
         );
+    };
 
-        await user.click(screen.getByRole('button', { name: /Continuar con Microsoft Entra ID/i }));
+    it('muestra el botón con rótulo de simulación y valida el dominio @aquachile.cl sin llamar al backend', async () => {
+        const user = userEvent.setup();
+        renderConEntra();
 
-        const inputEntra = screen.getByPlaceholderText('nombre.apellido@aquachile.com');
-        await user.type(inputEntra, 'externo@gmail.com');
-        await user.click(screen.getByRole('button', { name: /Iniciar sesión con cuenta corporativa/i }));
+        await user.click(await screen.findByRole('button', { name: /Acceder con Microsoft Entra ID/i }));
+        expect(screen.getByText('Simulación de Microsoft Entra ID')).toBeInTheDocument();
 
-        expect(screen.getByText('Solo se permiten cuentas del tenant @aquachile.com.')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /Iniciar sesión con Microsoft/i }));
+        expect(screen.getByText('Ingresa tu correo corporativo.')).toBeInTheDocument();
+        expect(screen.getAllByText('La contraseña es obligatoria.').length).toBeGreaterThan(0);
 
-        await user.clear(inputEntra);
-        await user.type(inputEntra, 'ana.perez@aquachile.com');
-        await user.selectOptions(screen.getByLabelText('Rol simulado Entra ID'), 'JEFATURA');
-        await user.click(screen.getByRole('button', { name: /Iniciar sesión con cuenta corporativa/i }));
+        await user.type(screen.getByLabelText('Correo corporativo'), 'externo@gmail.com');
+        await user.type(screen.getByLabelText('Contraseña', { selector: '#entra-password' }), 'clave123');
+        await user.click(screen.getByRole('button', { name: /Iniciar sesión con Microsoft/i }));
 
-        await waitFor(() => {
-            expect(alAutenticar).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    nombre: 'Ana Perez',
-                    correo: 'ana.perez@aquachile.com',
-                    rol: 'JEFATURA',
-                    proveedorAuth: 'MICROSOFT_ENTRA_ID'
-                })
-            );
-        });
+        expect(screen.getByText('Solo se admiten cuentas corporativas @aquachile.cl.')).toBeInTheDocument();
+        expect(screen.getByLabelText('Correo corporativo')).toHaveAttribute('aria-invalid', 'true');
+
+        await user.clear(screen.getByLabelText('Correo corporativo'));
+        await user.type(screen.getByLabelText('Correo corporativo'), 'ana@aquachile.com');
+        await user.click(screen.getByRole('button', { name: /Iniciar sesión con Microsoft/i }));
+        expect(screen.getByText('Solo se admiten cuentas corporativas @aquachile.cl.')).toBeInTheDocument();
+
+        expect(api.post).not.toHaveBeenCalled();
+    });
+
+    it('completa el flujo authorize + callback con el mismo nonce y guarda la sesión', async () => {
+        const user = userEvent.setup();
+        const alAutenticar = vi.fn();
+        api.post
+            .mockResolvedValueOnce({ data: { idToken: 'id-token-firmado' } })
+            .mockResolvedValueOnce({
+                data: { token: 'jwt-portal', id: 7, nombre: 'Ana Pérez', correo: 'ana.perez@aquachile.cl', rol: 'JEFATURA' }
+            });
+
+        renderConEntra(alAutenticar);
+
+        await user.click(await screen.findByRole('button', { name: /Acceder con Microsoft Entra ID/i }));
+        await user.type(screen.getByLabelText('Correo corporativo'), 'Ana.Perez@aquachile.cl');
+        await user.type(screen.getByLabelText('Contraseña', { selector: '#entra-password' }), 'clave123');
+        await user.click(screen.getByRole('button', { name: /Iniciar sesión con Microsoft/i }));
+
+        expect(await screen.findByRole('heading', { name: 'Panel Principal' })).toBeInTheDocument();
+
+        const [rutaAuth, cuerpoAuth] = api.post.mock.calls[0];
+        const [rutaCallback, cuerpoCallback] = api.post.mock.calls[1];
+        expect(rutaAuth).toBe('/auth/entra-id/simulado/authorize');
+        expect(cuerpoAuth).toEqual(expect.objectContaining({ correo: 'ana.perez@aquachile.cl', password: 'clave123' }));
+        expect(cuerpoAuth.nonce).toBeTruthy();
+        expect(rutaCallback).toBe('/auth/entra-id/callback');
+        expect(cuerpoCallback).toEqual({ idToken: 'id-token-firmado', nonce: cuerpoAuth.nonce });
+
+        expect(localStorage.getItem('token')).toBe('jwt-portal');
+        expect(alAutenticar).toHaveBeenCalledWith(expect.objectContaining({
+            id: 7, rol: 'JEFATURA', proveedorAuth: 'MICROSOFT_ENTRA_ID'
+        }));
+    });
+
+    it.each([
+        [401, {}, 'Credenciales inválidas o sesión de Microsoft expirada.'],
+        [403, { message: 'La cuenta no está registrada en el portal' }, 'La cuenta no está registrada en el portal'],
+        [400, { message: 'Solo admite cuentas corporativas @aquachile.cl' }, 'Solo admite cuentas corporativas @aquachile.cl'],
+        [500, {}, 'No fue posible iniciar sesión con Microsoft Entra ID.']
+    ])('muestra el error %s de Entra ID sin crear sesión falsa', async (status, data, mensaje) => {
+        const user = userEvent.setup();
+        api.post.mockRejectedValueOnce({ response: { status, data } });
+
+        renderConEntra();
+
+        await user.click(await screen.findByRole('button', { name: /Acceder con Microsoft Entra ID/i }));
+        await user.type(screen.getByLabelText('Correo corporativo'), 'ana@aquachile.cl');
+        await user.type(screen.getByLabelText('Contraseña', { selector: '#entra-password' }), 'x');
+        await user.click(screen.getByRole('button', { name: /Iniciar sesión con Microsoft/i }));
+
+        expect(await screen.findByText(mensaje)).toBeInTheDocument();
+        expect(localStorage.getItem('token')).toBeNull();
+    });
+
+    it('cierra el modal de Entra ID con el botón de cerrar', async () => {
+        const user = userEvent.setup();
+        renderConEntra();
+
+        await user.click(await screen.findByRole('button', { name: /Acceder con Microsoft Entra ID/i }));
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /Cerrar ventana Microsoft Entra ID/i }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 });

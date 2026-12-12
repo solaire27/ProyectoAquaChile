@@ -126,8 +126,7 @@ describe('GestionOfertas', () => {
                 '/ofertas',
                 expect.objectContaining({
                     tituloCargo: 'Biólogo Marino',
-                    estado: 'BORRADOR',
-                    estadoActivo: false
+                    estado: 'BORRADOR'
                 })
             );
         });
@@ -138,13 +137,15 @@ describe('GestionOfertas', () => {
         await user.type(screen.getByPlaceholderText(/Resumen del rol/i), 'Pruebas automatizadas');
         await user.click(screen.getByRole('button', { name: /Publicar Oferta/i }));
 
+        // estadoActivo es de solo lectura en el backend: el front ya no lo envía
+        expect(api.post.mock.calls[0][1]).not.toHaveProperty('estadoActivo');
+
         await waitFor(() => {
             expect(api.post).toHaveBeenCalledWith(
                 '/ofertas',
                 expect.objectContaining({
                     tituloCargo: 'Analista QA',
-                    estado: 'PUBLICADA',
-                    estadoActivo: true
+                    estado: 'PUBLICADA'
                 })
             );
         });
@@ -161,7 +162,7 @@ describe('GestionOfertas', () => {
         await user.click(screen.getByRole('button', { name: 'Publicar' }));
         await waitFor(() => {
             expect(api.patch).toHaveBeenCalledWith('/ofertas/2/estado', null, {
-                params: { activo: true, estado: 'PUBLICADA' }
+                params: { estado: 'PUBLICADA' }
             });
         });
 
@@ -170,9 +171,35 @@ describe('GestionOfertas', () => {
         await user.selectOptions(selectorEstado, 'CERRADA');
         await waitFor(() => {
             expect(api.patch).toHaveBeenCalledWith('/ofertas/1/estado', null, {
-                params: { activo: false, estado: 'CERRADA' }
+                params: { estado: 'CERRADA' }
             });
         });
+    });
+
+    it('acciones por estado: Despublicar y Cerrar (Publicada), Reabrir (Cerrada) y error 400 sin cupos', async () => {
+        const user = userEvent.setup();
+        api.patch
+            .mockResolvedValueOnce({ data: {} })
+            .mockResolvedValueOnce({ data: {} })
+            .mockRejectedValueOnce({ response: { status: 400, data: { message: 'No se puede publicar una oferta sin cupos disponibles' } } });
+
+        render(<GestionOfertas />);
+        expect(await screen.findByText('Operario de Planta')).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /Despublicar/i }));
+        await waitFor(() => {
+            expect(api.patch).toHaveBeenCalledWith('/ofertas/1/estado', null, { params: { estado: 'BORRADOR' } });
+        });
+
+        await user.click(screen.getByRole('button', { name: /^Cerrar$/i }));
+        await waitFor(() => {
+            expect(api.patch).toHaveBeenCalledWith('/ofertas/1/estado', null, { params: { estado: 'CERRADA' } });
+        });
+
+        await user.click(screen.getByRole('button', { name: /Reabrir/i }));
+        expect(await screen.findByText('No se puede publicar una oferta sin cupos disponibles')).toBeInTheDocument();
+        // tras cada acción se recarga la lista desde el backend
+        expect(api.get.mock.calls.filter(([url]) => url === '/ofertas').length).toBeGreaterThanOrEqual(3);
     });
 
     it('edita y elimina una oferta existente desde los modales', async () => {

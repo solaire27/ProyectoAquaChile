@@ -1,308 +1,225 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-    FiMessageSquare, FiMail, FiActivity, FiSend,
-    FiPlus, FiClock, FiUser, FiCheckCircle, FiAlertCircle
+    FiMessageSquare, FiMail, FiActivity, FiClock, FiUser,
+    FiCheckCircle, FiAlertCircle, FiArrowRight, FiCalendar, FiAward, FiUserCheck, FiSlash
 } from 'react-icons/fi';
 import api from '../services/api';
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/*
+ * Trazabilidad de la solicitud (solo lectura).
+ * - Bitácora: GET /api/solicitudes/{id}/bitacora  (ADMIN, PSICOLOGO, ANALISTA, JEFATURA)
+ * - Correos:  GET /api/solicitudes/{id}/correos   (solo ADMIN y PSICOLOGO)
+ * El backend registra ambos automáticamente: el front NO crea entradas (no hay POST).
+ */
 
-const PLANTILLAS_CORREO = {
-    PERSONALIZADO: {
-        label: 'Correo personalizado',
-        asunto: '',
-        mensaje: ''
-    },
-    INVITACION_ENTREVISTA: {
-        label: 'Invitación a entrevista psicolaboral',
-        asunto: 'Invitación a Entrevista Psicolaboral — AquaChile',
-        mensaje:
-            'Estimado/a postulante, junto con saludar, te invitamos a participar de tu entrevista psicolaboral en el marco del proceso de selección de AquaChile. Por favor confírmanos tu disponibilidad por esta misma vía.'
-    },
-    SOLICITUD_ANTECEDENTES: {
-        label: 'Solicitud de antecedentes adicionales',
-        asunto: 'Solicitud de Antecedentes — Proceso de Selección AquaChile',
-        mensaje:
-            'Estimado/a postulante, para continuar con tu evaluación psicolaboral necesitamos que nos envíes tus certificados laborales o referencias actualizadas.'
-    },
-    CIERRE_PROCESO: {
-        label: 'Notificación de cierre de etapa',
-        asunto: 'Actualización de tu Postulación — AquaChile',
-        mensaje:
-            'Estimado/a postulante, te informamos que hemos concluido la revisión de tu etapa de evaluación psicolaboral. Nuestro equipo de Selección se pondrá en contacto contigo a la brevedad.'
-    }
+const TIPOS_EVENTO = {
+    CAMBIO_ESTADO: { label: 'Cambio de estado', color: '#a855f7', icono: <FiActivity /> },
+    ASIGNACION: { label: 'Asignación', color: '#38bdf8', icono: <FiUserCheck /> },
+    AGENDAMIENTO: { label: 'Agendamiento', color: '#f59e0b', icono: <FiCalendar /> },
+    CIERRE: { label: 'Cierre', color: '#10b981', icono: <FiAward /> }
 };
 
-const construirEventosBaseDesdeSolicitud = (sol) => {
-    if (!sol) return [];
-    const base = [];
-
-    if (sol.fechaSolicitud) {
-        base.push({
-            id: `sys-creacion-${sol.id}`,
-            tipo: 'SISTEMA',
-            titulo: 'Postulación ingresada al sistema',
-            mensaje: `Postulación #SOL-${sol.id} registrada para el cargo ${sol.cargo} (${sol.familiaCargo || 'General'}).`,
-            autor: sol.nombreCandidato || 'Portal Postulantes',
-            fecha: sol.fechaSolicitud
-        });
-    }
-
-    if (sol.nombreResponsable) {
-        base.push({
-            id: `sys-asignacion-${sol.id}`,
-            tipo: 'SISTEMA',
-            titulo: 'Caso asignado a evaluador',
-            mensaje: `Responsable asignado: ${sol.nombreResponsable}.`,
-            autor: sol.nombreResponsable,
-            fecha: sol.fechaAsignacion || sol.fechaSolicitud || new Date().toISOString()
-        });
-    }
-
-    if (sol.fechaEntrevista) {
-        const infoReserva = sol.estadoReserva ? ` · Estado: ${sol.estadoReserva}` : '';
-        base.push({
-            id: `mail-entrevista-${sol.id}`,
-            tipo: 'CORREO',
-            titulo: 'Invitación y cita de entrevista programada',
-            asunto: `Entrevista Psicolaboral — ${sol.cargo}`,
-            destinatario: sol.correoCandidato || 'Candidato',
-            estadoEnvio: sol.estadoReserva === 'ERROR_CALENDAR' ? 'CORREO_ENVIADO_SIN_CALENDAR' : 'ENVIADO',
-            mensaje: `Entrevista programada para el ${new Date(sol.fechaEntrevista).toLocaleString('es-CL')} (${sol.modalidadEntrevista || 'Online'}${infoReserva}).`,
-            autor: sol.nombreResponsable || 'Sistema AquaChile',
-            fecha: sol.fechaEntrevista
-        });
-    }
-
-    if (sol.estado === 'FINALIZADA' || sol.resultadoEvaluacion) {
-        base.push({
-            id: `sys-finalizada-${sol.id}`,
-            tipo: 'SISTEMA',
-            titulo: `Dictamen registrado: ${sol.resultadoEvaluacion || 'Finalizada'}`,
-            mensaje: sol.observacionEvaluacion || 'Proceso de evaluación psicolaboral finalizado.',
-            autor: sol.nombreResponsable || 'Evaluador',
-            fecha: sol.fechaEvaluacion || new Date().toISOString()
-        });
-    }
-
-    return base;
+const RESULTADOS_CORREO = {
+    ENVIADO: { label: 'Enviado', bg: 'rgba(16, 185, 129, 0.16)', color: '#6ee7b7', icono: <FiCheckCircle /> },
+    ERROR: { label: 'Error', bg: 'rgba(239, 68, 68, 0.16)', color: '#fca5a5', icono: <FiAlertCircle /> },
+    OMITIDO: { label: 'Omitido', bg: 'rgba(148, 163, 184, 0.16)', color: '#cbd5e1', icono: <FiSlash /> }
 };
 
-const normalizarEntradaApi = (item, idx) => {
-    const tipoRaw = (item.tipo || item.tipoEvento || 'NOTA').toUpperCase();
-    const tipo = tipoRaw.includes('CORREO') || tipoRaw.includes('EMAIL')
-        ? 'CORREO'
-        : tipoRaw.includes('SISTEMA') || tipoRaw.includes('ESTADO')
-            ? 'SISTEMA'
-            : 'NOTA';
-
-    return {
-        id: item.id ?? `api-${idx}-${Date.now()}`,
-        tipo,
-        titulo:
-            item.titulo ||
-            (tipo === 'CORREO'
-                ? 'Correo enviado al candidato'
-                : tipo === 'SISTEMA'
-                    ? 'Evento de flujo'
-                    : 'Nota interna del evaluador'),
-        asunto: item.asunto || '',
-        destinatario: item.destinatario || '',
-        estadoEnvio: item.estadoEnvio || (tipo === 'CORREO' ? 'ENVIADO' : null),
-        mensaje: item.mensaje || item.contenido || item.detalle || '',
-        autor: item.autorNombre || item.autor || item.usuarioNombre || 'Equipo Selección',
-        fecha: item.fecha || item.fechaCreacion || item.createdAt || new Date().toISOString()
-    };
+const ESTADOS_LEGIBLES = {
+    NUEVA_POSTULACION: 'Nueva postulación',
+    PENDIENTE: 'Pendiente',
+    EN_PROCESO: 'En evaluación',
+    FINALIZADA: 'Finalizada'
 };
 
-const BitacoraSolicitud = ({
-    solicitud,
-    usuario,
-    soloLectura = false,
-    onNotificar
-}) => {
-    const [entradasApi, setEntradasApi] = useState([]);
-    const [cargando, setCargando] = useState(false);
-    const [filtroTipo, setFiltroTipo] = useState('TODOS');
-    const [modoFormulario, setModoFormulario] = useState('NOTA');
+const formatearFechaChile = (iso) => {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleString('es-CL', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+};
 
-    // Estado formulario nota interna
-    const [textoNota, setTextoNota] = useState('');
-    const [errorNota, setErrorNota] = useState('');
-    const [guardandoNota, setGuardandoNota] = useState(false);
+const estiloBadge = (bg, color) => ({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    fontSize: '10.5px',
+    fontWeight: 700,
+    padding: '1px 8px',
+    borderRadius: '999px',
+    backgroundColor: bg,
+    color,
+    border: `1px solid ${color}55`
+});
 
-    // Estado formulario correo
-    const [plantillaSeleccionada, setPlantillaSeleccionada] = useState('PERSONALIZADO');
-    const [destinatarioCorreo, setDestinatarioCorreo] = useState(solicitud?.correoCandidato || '');
-    const [asuntoCorreo, setAsuntoCorreo] = useState('');
-    const [mensajeCorreo, setMensajeCorreo] = useState('');
-    const [erroresCorreo, setErroresCorreo] = useState({});
-    const [enviandoCorreo, setEnviandoCorreo] = useState(false);
+const BitacoraSolicitud = ({ solicitud, usuario }) => {
+    const rol = usuario?.rol || '';
+    const veCorreos = rol === 'ADMIN' || rol === 'PSICOLOGO';
+
+    const [pestana, setPestana] = useState('BITACORA');
+    const [bitacora, setBitacora] = useState({ id: null, lista: [], error: '' });
+    const [correos, setCorreos] = useState({ id: null, lista: [], error: '' });
+
+    const solicitudId = solicitud?.id;
 
     useEffect(() => {
-        setDestinatarioCorreo(solicitud?.correoCandidato || '');
-        setTextoNota('');
-        setErrorNota('');
-        setAsuntoCorreo('');
-        setMensajeCorreo('');
-        setErroresCorreo({});
-        setPlantillaSeleccionada('PERSONALIZADO');
-    }, [solicitud?.id, solicitud?.correoCandidato]);
-
-    useEffect(() => {
-        if (!solicitud?.id) return;
+        if (!solicitudId) return undefined;
         let activo = true;
-
-        const cargarBitacora = async () => {
-            setCargando(true);
-            try {
-                const res = await api.get(`/solicitudes/${solicitud.id}/bitacora`);
-                if (!activo) return;
-                const lista = Array.isArray(res?.data) ? res.data : [];
-                setEntradasApi(lista.map(normalizarEntradaApi));
-            } catch {
-                if (activo) setEntradasApi([]);
-            } finally {
-                if (activo) setCargando(false);
-            }
-        };
-
-        cargarBitacora();
+        api.get(`/solicitudes/${solicitudId}/bitacora`)
+            .then((res) => {
+                if (activo) setBitacora({ id: solicitudId, lista: Array.isArray(res?.data) ? res.data : [], error: '' });
+            })
+            .catch((error) => {
+                if (activo) {
+                    setBitacora({
+                        id: solicitudId,
+                        lista: [],
+                        error: error?.response?.data?.message || 'No fue posible cargar la bitácora.'
+                    });
+                }
+            });
         return () => {
             activo = false;
         };
-    }, [solicitud?.id]);
+    }, [solicitudId]);
 
-    const timelineCompleta = useMemo(() => {
-        const base = construirEventosBaseDesdeSolicitud(solicitud);
-        const combinada = [...entradasApi, ...base];
-        return combinada.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
-    }, [entradasApi, solicitud]);
+    useEffect(() => {
+        if (!solicitudId || !veCorreos) return undefined;
+        let activo = true;
+        api.get(`/solicitudes/${solicitudId}/correos`)
+            .then((res) => {
+                if (activo) setCorreos({ id: solicitudId, lista: Array.isArray(res?.data) ? res.data : [], error: '' });
+            })
+            .catch((error) => {
+                if (activo) {
+                    setCorreos({
+                        id: solicitudId,
+                        lista: [],
+                        error: error?.response?.data?.message || 'No fue posible cargar el registro de correos.'
+                    });
+                }
+            });
+        return () => {
+            activo = false;
+        };
+    }, [solicitudId, veCorreos]);
 
-    const entradasFiltradas = useMemo(() => {
-        if (filtroTipo === 'TODOS') return timelineCompleta;
-        return timelineCompleta.filter(e => e.tipo === filtroTipo);
-    }, [timelineCompleta, filtroTipo]);
+    const cargandoBitacora = bitacora.id !== solicitudId;
+    const cargandoCorreos = correos.id !== solicitudId;
+    const pestanaActiva = veCorreos ? pestana : 'BITACORA';
 
-    const handleSeleccionarPlantilla = (clave) => {
-        setPlantillaSeleccionada(clave);
-        const tpl = PLANTILLAS_CORREO[clave];
-        if (tpl && clave !== 'PERSONALIZADO') {
-            setAsuntoCorreo(tpl.asunto);
-            setMensajeCorreo(tpl.mensaje);
-            setErroresCorreo(prev => ({ ...prev, asunto: '', mensaje: '' }));
+    const renderBitacora = () => {
+        if (cargandoBitacora) {
+            return <p style={{ fontSize: '13px', color: '#94a3b8' }}>Cargando bitácora...</p>;
         }
+        if (bitacora.error) {
+            return <div className="eval-pending-box" role="alert"><p>{bitacora.error}</p></div>;
+        }
+        if (bitacora.lista.length === 0) {
+            return <div className="eval-pending-box"><p>Sin eventos aún.</p></div>;
+        }
+        return (
+            <ol
+                className="bitacora-timeline-list"
+                style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '300px', overflowY: 'auto' }}
+            >
+                {bitacora.lista.map((evento) => {
+                    const tipo = TIPOS_EVENTO[evento.tipoEvento] || { label: evento.tipoEvento || 'Evento', color: '#94a3b8', icono: <FiMessageSquare /> };
+                    return (
+                        <li
+                            key={evento.id}
+                            data-testid="evento-bitacora"
+                            style={{
+                                backgroundColor: 'rgba(15, 23, 42, 0.45)',
+                                border: '1px solid rgba(148, 163, 184, 0.16)',
+                                borderLeft: `3px solid ${tipo.color}`,
+                                borderRadius: '8px',
+                                padding: '10px 12px'
+                            }}
+                        >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                                <span style={estiloBadge(`${tipo.color}26`, tipo.color)}>
+                                    {tipo.icono} {tipo.label}
+                                </span>
+                                <span style={{ fontSize: '11.5px', color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    <FiClock /> {formatearFechaChile(evento.fechaRegistro)}
+                                </span>
+                            </div>
+
+                            {(evento.estadoAnterior || evento.estadoNuevo) && (
+                                <div style={{ fontSize: '12px', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <span>{ESTADOS_LEGIBLES[evento.estadoAnterior] || evento.estadoAnterior || 'Inicio'}</span>
+                                    <FiArrowRight />
+                                    <strong>{ESTADOS_LEGIBLES[evento.estadoNuevo] || evento.estadoNuevo}</strong>
+                                </div>
+                            )}
+
+                            {evento.observacion && (
+                                <p style={{ margin: '4px 0', fontSize: '13px', color: '#e2e8f0', whiteSpace: 'pre-line' }}>
+                                    {evento.observacion}
+                                </p>
+                            )}
+
+                            <div style={{ fontSize: '11px', color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <FiUser /> {evento.nombreUsuario || 'Sistema'}
+                            </div>
+                        </li>
+                    );
+                })}
+            </ol>
+        );
     };
 
-    const handleGuardarNota = async (e) => {
-        e.preventDefault();
-        const limpio = textoNota.trim();
-        if (!limpio) {
-            setErrorNota('El contenido de la nota interna es obligatorio.');
-            return;
+    const renderCorreos = () => {
+        if (cargandoCorreos) {
+            return <p style={{ fontSize: '13px', color: '#94a3b8' }}>Cargando correos...</p>;
         }
-
-        setErrorNota('');
-        setGuardandoNota(true);
-        try {
-            const payload = {
-                tipo: 'NOTA',
-                mensaje: limpio,
-                autorNombre: usuario?.nombre || 'Evaluador'
-            };
-            const res = await api.post(`/solicitudes/${solicitud.id}/bitacora`, payload);
-            const nuevaEntrada = res?.data
-                ? normalizarEntradaApi({ ...payload, ...res.data }, 0)
-                : normalizarEntradaApi({ ...payload, fecha: new Date().toISOString() }, 0);
-
-            setEntradasApi(prev => [nuevaEntrada, ...prev]);
-            setTextoNota('');
-            onNotificar?.('Nota agregada a la bitácora.', 'success');
-        } catch (error) {
-            const msg = error?.response?.data?.message || 'No se pudo guardar la nota en la bitácora.';
-            onNotificar?.(msg, 'error');
-        } finally {
-            setGuardandoNota(false);
+        if (correos.error) {
+            return <div className="eval-pending-box" role="alert"><p>{correos.error}</p></div>;
         }
-    };
-
-    const validarCorreo = () => {
-        const errores = {};
-        const destinatario = destinatarioCorreo.trim();
-        const asunto = asuntoCorreo.trim();
-        const mensaje = mensajeCorreo.trim();
-
-        if (!destinatario) {
-            errores.destinatario = 'El correo del destinatario es obligatorio.';
-        } else if (!EMAIL_REGEX.test(destinatario)) {
-            errores.destinatario = 'Ingresa un correo destinatario válido.';
+        if (correos.lista.length === 0) {
+            return <div className="eval-pending-box"><p>No se han enviado correos para esta solicitud.</p></div>;
         }
-
-        if (!asunto) {
-            errores.asunto = 'El asunto del correo es obligatorio.';
-        }
-
-        if (!mensaje) {
-            errores.mensaje = 'El mensaje del correo es obligatorio.';
-        }
-
-        setErroresCorreo(errores);
-        return Object.keys(errores).length === 0;
-    };
-
-    const handleEnviarCorreo = async (e) => {
-        e.preventDefault();
-        if (!validarCorreo()) {
-            return;
-        }
-
-        const asunto = asuntoCorreo.trim();
-        const mensaje = mensajeCorreo.trim();
-        const destinatario = destinatarioCorreo.trim();
-
-        setEnviandoCorreo(true);
-        try {
-            const payload = {
-                destinatario,
-                asunto,
-                mensaje,
-                remitenteNombre: usuario?.nombre || 'Equipo Selección AquaChile'
-            };
-            const res = await api.post(`/solicitudes/${solicitud.id}/correos`, payload);
-
-            const registroCorreo = normalizarEntradaApi(
-                {
-                    id: res?.data?.id ?? `mail-manual-${Date.now()}`,
-                    tipo: 'CORREO',
-                    titulo: 'Correo enviado al candidato',
-                    asunto: payload.asunto,
-                    destinatario: payload.destinatario,
-                    estadoEnvio: res?.data?.estadoEnvio || 'ENVIADO',
-                    mensaje: payload.mensaje,
-                    autorNombre: payload.remitenteNombre,
-                    fecha: res?.data?.fecha || new Date().toISOString()
-                },
-                0
-            );
-
-            setEntradasApi(prev => [registroCorreo, ...prev]);
-            setAsuntoCorreo('');
-            setMensajeCorreo('');
-            setErroresCorreo({});
-            setPlantillaSeleccionada('PERSONALIZADO');
-            onNotificar?.('Correo enviado y registrado en la bitácora.', 'success');
-        } catch (error) {
-            const msg = error?.response?.data?.message || 'No se pudo enviar el correo al candidato.';
-            onNotificar?.(msg, 'error');
-        } finally {
-            setEnviandoCorreo(false);
-        }
-    };
-
-    const renderIconoEntrada = (tipo) => {
-        if (tipo === 'CORREO') return <FiMail style={{ color: '#38bdf8' }} />;
-        if (tipo === 'SISTEMA') return <FiActivity style={{ color: '#a855f7' }} />;
-        return <FiMessageSquare style={{ color: '#10b981' }} />;
+        return (
+            <div className="table-responsive">
+                <table className="ats-table">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Destinatario</th>
+                            <th>Asunto</th>
+                            <th>Resultado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {correos.lista.map((correo) => {
+                            const res = RESULTADOS_CORREO[correo.resultado] || RESULTADOS_CORREO.OMITIDO;
+                            return (
+                                <tr key={correo.id} data-testid="fila-correo">
+                                    <td>{formatearFechaChile(correo.fechaEnvio)}</td>
+                                    <td>{correo.destinatario}</td>
+                                    <td>{correo.asunto}</td>
+                                    <td>
+                                        <span style={estiloBadge(res.bg, res.color)}>
+                                            {res.icono} {res.label}
+                                        </span>
+                                        {correo.resultado === 'ERROR' && correo.mensajeError && (
+                                            <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '3px' }}>
+                                                {correo.mensajeError}
+                                            </div>
+                                        )}
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        );
     };
 
     return (
@@ -313,276 +230,36 @@ const BitacoraSolicitud = ({
             >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <FiMessageSquare />
-                    <h4>Bitácora y Correos ({timelineCompleta.length})</h4>
+                    <h4>Trazabilidad de la solicitud</h4>
                 </div>
 
-                <div className="date-segmented-group" role="tablist" aria-label="Filtrar bitácora">
-                    {[
-                        { key: 'TODOS', label: 'Todos' },
-                        { key: 'NOTA', label: 'Notas' },
-                        { key: 'CORREO', label: 'Correos' },
-                        { key: 'SISTEMA', label: 'Flujo' }
-                    ].map(tab => (
+                <div className="date-segmented-group" role="tablist" aria-label="Trazabilidad">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={pestanaActiva === 'BITACORA'}
+                        className={`date-pill-btn ${pestanaActiva === 'BITACORA' ? 'active' : ''}`}
+                        onClick={() => setPestana('BITACORA')}
+                    >
+                        <FiActivity style={{ verticalAlign: '-2px', marginRight: '4px' }} />
+                        Bitácora ({bitacora.lista.length})
+                    </button>
+                    {veCorreos && (
                         <button
-                            key={tab.key}
                             type="button"
-                            className={`date-pill-btn ${filtroTipo === tab.key ? 'active' : ''}`}
-                            onClick={() => setFiltroTipo(tab.key)}
+                            role="tab"
+                            aria-selected={pestanaActiva === 'CORREOS'}
+                            className={`date-pill-btn ${pestanaActiva === 'CORREOS' ? 'active' : ''}`}
+                            onClick={() => setPestana('CORREOS')}
                         >
-                            {tab.label}
+                            <FiMail style={{ verticalAlign: '-2px', marginRight: '4px' }} />
+                            Correos ({correos.lista.length})
                         </button>
-                    ))}
+                    )}
                 </div>
             </div>
 
-            {!soloLectura && (
-                <div
-                    className="bitacora-composer-box"
-                    style={{
-                        backgroundColor: 'rgba(15, 23, 42, 0.55)',
-                        border: '1px solid rgba(148, 163, 184, 0.18)',
-                        borderRadius: '10px',
-                        padding: '12px',
-                        marginBottom: '14px'
-                    }}
-                >
-                    <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
-                        <button
-                            type="button"
-                            className={`date-pill-btn ${modoFormulario === 'NOTA' ? 'active' : ''}`}
-                            onClick={() => setModoFormulario('NOTA')}
-                        >
-                            <FiPlus style={{ verticalAlign: '-2px', marginRight: '4px' }} />
-                            Agregar nota interna
-                        </button>
-                        <button
-                            type="button"
-                            className={`date-pill-btn ${modoFormulario === 'CORREO' ? 'active' : ''}`}
-                            onClick={() => setModoFormulario('CORREO')}
-                        >
-                            <FiMail style={{ verticalAlign: '-2px', marginRight: '4px' }} />
-                            Enviar correo al candidato
-                        </button>
-                    </div>
-
-                    {modoFormulario === 'NOTA' ? (
-                        <form onSubmit={handleGuardarNota} noValidate>
-                            <textarea
-                                className={`modal-textarea ${errorNota ? 'field-input-error' : ''}`}
-                                rows="2"
-                                value={textoNota}
-                                onChange={(e) => {
-                                    setTextoNota(e.target.value);
-                                    if (errorNota) setErrorNota('');
-                                }}
-                                placeholder="Registra acuerdos de llamada, observaciones de seguimiento o recordatorios..."
-                                aria-invalid={Boolean(errorNota)}
-                            />
-                            {errorNota && (
-                                <span className="field-inline-error" role="alert" style={{ display: 'flex', marginTop: '4px' }}>
-                                    <FiAlertCircle /> {errorNota}
-                                </span>
-                            )}
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
-                                <button
-                                    type="submit"
-                                    disabled={guardandoNota}
-                                    className="btn-guardar-modern"
-                                    style={{ padding: '7px 14px', fontSize: '13px' }}
-                                >
-                                    {guardandoNota ? 'Guardando...' : 'Guardar Nota'}
-                                </button>
-                            </div>
-                        </form>
-                    ) : (
-                        <form onSubmit={handleEnviarCorreo} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }} noValidate>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                                <div>
-                                    <label style={{ fontSize: '11.5px', color: '#94a3b8', display: 'block', marginBottom: '3px' }}>
-                                        Plantilla rápida
-                                    </label>
-                                    <select
-                                        className="modal-select"
-                                        aria-label="Plantilla de correo"
-                                        value={plantillaSeleccionada}
-                                        onChange={(e) => handleSeleccionarPlantilla(e.target.value)}
-                                    >
-                                        {Object.entries(PLANTILLAS_CORREO).map(([key, tpl]) => (
-                                            <option key={key} value={key}>
-                                                {tpl.label}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label style={{ fontSize: '11.5px', color: '#94a3b8', display: 'block', marginBottom: '3px' }}>
-                                        Destinatario
-                                    </label>
-                                    <input
-                                        type="email"
-                                        className={`modal-select ${erroresCorreo.destinatario ? 'field-input-error' : ''}`}
-                                        value={destinatarioCorreo}
-                                        onChange={(e) => {
-                                            setDestinatarioCorreo(e.target.value);
-                                            if (erroresCorreo.destinatario) {
-                                                setErroresCorreo(prev => ({ ...prev, destinatario: '' }));
-                                            }
-                                        }}
-                                        placeholder="correo@candidato.cl"
-                                        aria-invalid={Boolean(erroresCorreo.destinatario)}
-                                    />
-                                    {erroresCorreo.destinatario && (
-                                        <span className="field-inline-error" role="alert" style={{ display: 'flex', marginTop: '4px' }}>
-                                            <FiAlertCircle /> {erroresCorreo.destinatario}
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div>
-                                <input
-                                    type="text"
-                                    className={`modal-select ${erroresCorreo.asunto ? 'field-input-error' : ''}`}
-                                    value={asuntoCorreo}
-                                    onChange={(e) => {
-                                        setAsuntoCorreo(e.target.value);
-                                        if (erroresCorreo.asunto) {
-                                            setErroresCorreo(prev => ({ ...prev, asunto: '' }));
-                                        }
-                                    }}
-                                    placeholder="Asunto del correo..."
-                                    aria-invalid={Boolean(erroresCorreo.asunto)}
-                                />
-                                {erroresCorreo.asunto && (
-                                    <span className="field-inline-error" role="alert" style={{ display: 'flex', marginTop: '4px' }}>
-                                        <FiAlertCircle /> {erroresCorreo.asunto}
-                                    </span>
-                                )}
-                            </div>
-
-                            <div>
-                                <textarea
-                                    className={`modal-textarea ${erroresCorreo.mensaje ? 'field-input-error' : ''}`}
-                                    rows="3"
-                                    value={mensajeCorreo}
-                                    onChange={(e) => {
-                                        setMensajeCorreo(e.target.value);
-                                        if (erroresCorreo.mensaje) {
-                                            setErroresCorreo(prev => ({ ...prev, mensaje: '' }));
-                                        }
-                                    }}
-                                    placeholder="Redacta el correo que se enviará y quedará registrado en la bitácora..."
-                                    aria-invalid={Boolean(erroresCorreo.mensaje)}
-                                />
-                                {erroresCorreo.mensaje && (
-                                    <span className="field-inline-error" role="alert" style={{ display: 'flex', marginTop: '4px' }}>
-                                        <FiAlertCircle /> {erroresCorreo.mensaje}
-                                    </span>
-                                )}
-                            </div>
-
-                            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                                <button
-                                    type="submit"
-                                    disabled={enviandoCorreo}
-                                    className="btn-guardar-modern"
-                                    style={{ padding: '7px 14px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                                >
-                                    <FiSend /> {enviandoCorreo ? 'Enviando correo...' : 'Enviar Correo'}
-                                </button>
-                            </div>
-                        </form>
-                    )}
-                </div>
-            )}
-
-            {cargando ? (
-                <p style={{ fontSize: '13px', color: '#94a3b8' }}>Cargando historial de bitácora...</p>
-            ) : entradasFiltradas.length === 0 ? (
-                <div className="eval-pending-box">
-                    <p>No hay registros en la bitácora para el filtro seleccionado.</p>
-                </div>
-            ) : (
-                <div
-                    className="bitacora-timeline-list"
-                    style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '260px', overflowY: 'auto' }}
-                >
-                    {entradasFiltradas.map((item) => (
-                        <div
-                            key={item.id}
-                            className={`bitacora-entry-card bitacora-${item.tipo.toLowerCase()}`}
-                            style={{
-                                backgroundColor: 'rgba(15, 23, 42, 0.45)',
-                                border: '1px solid rgba(148, 163, 184, 0.16)',
-                                borderRadius: '8px',
-                                padding: '10px 12px'
-                            }}
-                        >
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    marginBottom: '4px',
-                                    flexWrap: 'wrap'
-                                }}
-                            >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 700 }}>
-                                    {renderIconoEntrada(item.tipo)}
-                                    <span>{item.titulo}</span>
-                                    {item.tipo === 'CORREO' && (
-                                        <span
-                                            style={{
-                                                fontSize: '10.5px',
-                                                padding: '1px 7px',
-                                                borderRadius: '999px',
-                                                backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                                                color: '#7dd3fc',
-                                                border: '1px solid rgba(56, 189, 248, 0.35)'
-                                            }}
-                                        >
-                                            {item.estadoEnvio === 'ERROR_ENVIO' ? (
-                                                <><FiAlertCircle /> Error envío</>
-                                            ) : (
-                                                <><FiCheckCircle /> Enviado</>
-                                            )}
-                                        </span>
-                                    )}
-                                </div>
-
-                                <span style={{ fontSize: '11.5px', color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                    <FiClock />
-                                    {item.fecha
-                                        ? new Date(item.fecha).toLocaleString('es-CL', {
-                                              day: '2-digit',
-                                              month: 'short',
-                                              hour: '2-digit',
-                                              minute: '2-digit'
-                                          })
-                                        : 'Reciente'}
-                                </span>
-                            </div>
-
-                            {item.asunto && (
-                                <div style={{ fontSize: '12px', color: '#cbd5e1', marginBottom: '3px' }}>
-                                    <strong>Asunto:</strong> {item.asunto}
-                                    {item.destinatario ? ` · Para: ${item.destinatario}` : ''}
-                                </div>
-                            )}
-
-                            <p style={{ margin: '4px 0', fontSize: '13px', color: '#e2e8f0', whiteSpace: 'pre-line' }}>
-                                {item.mensaje}
-                            </p>
-
-                            <div style={{ fontSize: '11px', color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                <FiUser /> {item.autor}
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            )}
+            {pestanaActiva === 'BITACORA' ? renderBitacora() : renderCorreos()}
         </div>
     );
 };

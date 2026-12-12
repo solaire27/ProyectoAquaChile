@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     FiFolder, FiDownload, FiFileText, FiUser, FiBriefcase,
     FiCheckCircle, FiClock, FiCpu, FiMessageSquare, FiX,
     FiExternalLink, FiPrinter, FiCalendar, FiCreditCard,
-    FiMail, FiPhone, FiAward, FiAlertCircle, FiLock
+    FiMail, FiPhone, FiAward, FiAlertCircle, FiLock, FiUpload
 } from 'react-icons/fi';
 import api from '../services/api';
 import { analizarEstadoIa, parsearAnalisisIa } from '../utils/iaHelper';
@@ -32,12 +32,26 @@ const escaparHtml = (texto) => {
         .replace(/"/g, '&quot;');
 };
 
-const sanitizarNombreArchivo = (texto) => {
-    return (texto || 'postulante')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-zA-Z0-9_-]+/g, '_')
-        .replace(/^_+|_+$/g, '');
+// Carpeta privada en el backend: GET/POST /api/solicitudes/{id}/carpeta[/cv|/informe|/anotaciones]
+const MAX_MB_CARPETA = 10;
+const ARCHIVOS_CARPETA = {
+    CV: { ruta: 'cv', titulo: 'Currículum (CV)', subible: false },
+    INFORME: { ruta: 'informe', titulo: 'Informe psicolaboral', subible: true, extensiones: ['pdf', 'docx'] },
+    ANOTACIONES: { ruta: 'anotaciones', titulo: 'Anotaciones / transcripción', subible: true, extensiones: ['pdf', 'docx', 'txt'] }
+};
+
+const leerRolSesion = () => {
+    try {
+        return JSON.parse(localStorage.getItem('usuario') || '{}')?.rol || '';
+    } catch {
+        return '';
+    }
+};
+
+const mensajeErrorCarpeta = (error, porDefecto) => {
+    if (error?.response?.status === 413) return `El archivo supera el máximo de ${MAX_MB_CARPETA} MB.`;
+    if (error?.response?.status === 403) return 'Tu rol no tiene permiso para esta acción.';
+    return error?.response?.data?.message || porDefecto;
 };
 
 const inicialesFallback = (nombre) => {
@@ -54,11 +68,23 @@ const CarpetaPostulante = ({
     obtenerIniciales,
     obtenerColorFamilia,
     soloLectura = false,
+    rol,
     onNotificar,
     onClose
 }) => {
-    const [descargandoZip, setDescargandoZip] = useState(false);
+    const rolSesion = rol || leerRolSesion();
+    const veCarpeta = rolSesion !== 'JEFATURA';
+    const puedeSubir = rolSesion === 'ADMIN' || rolSesion === 'PSICOLOGO';
+    const veAnotaciones = rolSesion === 'ADMIN' || rolSesion === 'PSICOLOGO';
+
     const [abriendoCvId, setAbriendoCvId] = useState(null);
+    const [carpeta, setCarpeta] = useState(null);
+    const [errorCarpeta, setErrorCarpeta] = useState('');
+    const [archivosElegidos, setArchivosElegidos] = useState({ INFORME: null, ANOTACIONES: null });
+    const [erroresArchivo, setErroresArchivo] = useState({ INFORME: '', ANOTACIONES: '' });
+    const [autorizacionTranscripcion, setAutorizacionTranscripcion] = useState(false);
+    const [subiendo, setSubiendo] = useState('');
+    const [descargando, setDescargando] = useState('');
     const [bitacoraHistorial, setBitacoraHistorial] = useState([]);
     const [avisoLocal, setAvisoLocal] = useState({ tipo: '', texto: '' });
 
@@ -138,6 +164,94 @@ const CarpetaPostulante = ({
         };
     }, [solicitudPrincipal?.id]);
 
+    const idCarpeta = solicitudPrincipal?.id;
+
+    const cargarCarpeta = useCallback(async () => {
+        const { data } = await api.get(`/solicitudes/${idCarpeta}/carpeta`);
+        return data;
+    }, [idCarpeta]);
+
+    useEffect(() => {
+        if (!veCarpeta || !idCarpeta) return undefined;
+        let activo = true;
+        cargarCarpeta()
+            .then((data) => {
+                if (!activo) return;
+                setCarpeta(data);
+                setErrorCarpeta('');
+            })
+            .catch((error) => {
+                if (activo) setErrorCarpeta(mensajeErrorCarpeta(error, 'No fue posible cargar la carpeta del postulante.'));
+            });
+        return () => {
+            activo = false;
+        };
+    }, [veCarpeta, idCarpeta, cargarCarpeta]);
+
+    const elegirArchivo = (tipo, archivo) => {
+        let errorCampo = '';
+        if (archivo) {
+            const extension = (archivo.name.split('.').pop() || '').toLowerCase();
+            const permitidas = ARCHIVOS_CARPETA[tipo].extensiones;
+            if (!permitidas.includes(extension)) {
+                errorCampo = `Formato no permitido. Usa ${permitidas.map(e => e.toUpperCase()).join(', ')}.`;
+            } else if (archivo.size > MAX_MB_CARPETA * 1024 * 1024) {
+                errorCampo = `El archivo supera el máximo de ${MAX_MB_CARPETA} MB.`;
+            }
+        }
+        setArchivosElegidos((prev) => ({ ...prev, [tipo]: errorCampo ? null : archivo }));
+        setErroresArchivo((prev) => ({ ...prev, [tipo]: errorCampo }));
+    };
+
+    const subirArchivo = async (tipo) => {
+        const archivo = archivosElegidos[tipo];
+        if (!archivo) {
+            setErroresArchivo((prev) => ({ ...prev, [tipo]: 'Selecciona un archivo.' }));
+            return;
+        }
+        if (tipo === 'ANOTACIONES' && !autorizacionTranscripcion) {
+            setErroresArchivo((prev) => ({ ...prev, ANOTACIONES: 'Debes marcar la autorización del postulante.' }));
+            return;
+        }
+        const fd = new FormData();
+        fd.append('archivo', archivo);
+        if (tipo === 'ANOTACIONES') fd.append('autorizacionTranscripcion', 'true');
+
+        setSubiendo(tipo);
+        try {
+            // multipart explícito: la instancia de axios usa application/json por defecto
+            await api.post(`/solicitudes/${idCarpeta}/carpeta/${ARCHIVOS_CARPETA[tipo].ruta}`, fd, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            });
+            setArchivosElegidos((prev) => ({ ...prev, [tipo]: null }));
+            setErroresArchivo((prev) => ({ ...prev, [tipo]: '' }));
+            notificar(`${ARCHIVOS_CARPETA[tipo].titulo} subido correctamente.`, 'success');
+            setCarpeta(await cargarCarpeta());
+        } catch (error) {
+            const texto = mensajeErrorCarpeta(error, 'No fue posible subir el archivo.');
+            setErroresArchivo((prev) => ({ ...prev, [tipo]: texto }));
+            notificar(texto, 'error');
+        } finally {
+            setSubiendo('');
+        }
+    };
+
+    const descargarArchivo = async (archivo) => {
+        const config = ARCHIVOS_CARPETA[archivo.tipo];
+        if (!config) return;
+        setDescargando(archivo.tipo);
+        try {
+            const response = await api.get(`/solicitudes/${idCarpeta}/carpeta/${config.ruta}`, {
+                responseType: 'blob'
+            });
+            descargarBlob(new Blob([response.data]), archivo.nombre || `${config.ruta}_SOL-${idCarpeta}`);
+        } catch (error) {
+            notificar(mensajeErrorCarpeta(error, 'No fue posible descargar el archivo.'), 'error');
+        } finally {
+            setDescargando('');
+        }
+    };
+
     const abrirCvPdf = async (solId) => {
         if (!solId) return;
         setAbriendoCvId(solId);
@@ -201,14 +315,14 @@ const CarpetaPostulante = ({
                   .map(
                       (b) => `
                         <li>
-                            <strong>[${escaparHtml((b.tipo || 'NOTA').toUpperCase())}]</strong>
-                            ${escaparHtml(b.mensaje || b.contenido || '')}
-                            <em>(${escaparHtml(b.autorNombre || b.autor || 'Equipo Selección')})</em>
+                            <strong>[${escaparHtml(b.tipoEvento || 'EVENTO')}]</strong>
+                            ${escaparHtml(b.observacion || '')}
+                            <em>(${escaparHtml(b.nombreUsuario || 'Sistema')})</em>
                         </li>
                       `
                   )
                   .join('')
-            : '<li>Sin registros manuales en bitácora.</li>';
+            : '<li>Sin eventos en la bitácora.</li>';
 
         return `<!doctype html>
 <html lang="es">
@@ -261,48 +375,6 @@ const CarpetaPostulante = ({
         link.click();
         link.remove();
         setTimeout(() => window.URL.revokeObjectURL(url), 60000);
-    };
-
-    const handleDescargarCarpetaCompleta = async () => {
-        setDescargandoZip(true);
-        const nombreBase = sanitizarNombreArchivo(`${perfil.nombre}_${perfil.rut}`);
-
-        try {
-            const endpoint = perfil.id
-                ? `/candidatos/${perfil.id}/carpeta-zip`
-                : `/solicitudes/${solicitudPrincipal?.id}/carpeta-zip`;
-
-            const response = await api.get(endpoint, { responseType: 'blob' });
-            const zipBlob = new Blob([response.data], { type: 'application/zip' });
-            descargarBlob(zipBlob, `Carpeta_${nombreBase}.zip`);
-            notificar('Carpeta completa descargada en formato ZIP.', 'success');
-        } catch {
-            // Respaldo consolidado si el backend ZIP no está disponible o responde 404
-            const htmlExpediente = construirHtmlExpediente();
-            const htmlBlob = new Blob([htmlExpediente], { type: 'text/html;charset=utf-8' });
-            descargarBlob(htmlBlob, `Carpeta_Expediente_${nombreBase}.html`);
-
-            // Si tiene CV adjunto y no está restringido por rol, también descarga el PDF
-            const solConCv = historialSolicitudes.find((s) => s.urlCv) || solicitudPrincipal;
-            if (!soloLectura && solConCv?.id && (solConCv?.urlCv || perfil.urlCv)) {
-                try {
-                    const cvRes = await api.get(`/solicitudes/${solConCv.id}/cv`, {
-                        responseType: 'blob'
-                    });
-                    const cvBlob = new Blob([cvRes.data], { type: 'application/pdf' });
-                    descargarBlob(cvBlob, `CV_${nombreBase}.pdf`);
-                } catch {
-                    // Ignora si el CV no estaba disponible en almacenamiento
-                }
-            }
-
-            notificar(
-                'Expediente consolidado del postulante descargado correctamente.',
-                'success'
-            );
-        } finally {
-            setDescargandoZip(false);
-        }
     };
 
     const handleImprimirCarpeta = () => {
@@ -542,25 +614,144 @@ const CarpetaPostulante = ({
                             )}
                         </div>
 
+                        {/* ARCHIVOS DE LA CARPETA PRIVADA (CV, informe y anotaciones) — JEFATURA no la ve */}
+                        {veCarpeta && idCarpeta && (
+                            <div className="trello-section-block" data-testid="seccion-carpeta">
+                                <div className="section-block-title">
+                                    <FiFolder />
+                                    <h4>Archivos de la carpeta (#SOL-{idCarpeta})</h4>
+                                </div>
+
+                                {errorCarpeta && (
+                                    <div className="create-error-banner" role="alert">
+                                        <FiAlertCircle /> <span>{errorCarpeta}</span>
+                                    </div>
+                                )}
+
+                                {!carpeta && !errorCarpeta && (
+                                    <div className="description-box">Cargando carpeta...</div>
+                                )}
+
+                                {carpeta && (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                        {(carpeta.archivos || [])
+                                            .filter((archivo) => archivo.tipo !== 'ANOTACIONES' || veAnotaciones)
+                                            .map((archivo) => {
+                                                const config = ARCHIVOS_CARPETA[archivo.tipo] || { titulo: archivo.tipo };
+                                                const inputId = `carpeta-${archivo.tipo.toLowerCase()}`;
+                                                const errorCampo = erroresArchivo[archivo.tipo];
+                                                const esAnotaciones = archivo.tipo === 'ANOTACIONES';
+                                                return (
+                                                    <div
+                                                        key={archivo.tipo}
+                                                        className="description-box"
+                                                        data-testid={`archivo-${archivo.tipo}`}
+                                                    >
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                            <div>
+                                                                <strong>{config.titulo}</strong>
+                                                                <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                                                                    {archivo.disponible ? `Disponible · ${archivo.nombre}` : 'Sin subir'}
+                                                                </div>
+                                                            </div>
+                                                            {archivo.disponible && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn-table-view"
+                                                                    disabled={descargando === archivo.tipo}
+                                                                    onClick={() => descargarArchivo(archivo)}
+                                                                >
+                                                                    <FiDownload />{' '}
+                                                                    {descargando === archivo.tipo ? 'Descargando...' : `Descargar ${config.titulo}`}
+                                                                </button>
+                                                            )}
+                                                        </div>
+
+                                                        {puedeSubir && config.subible && (
+                                                            <div style={{ marginTop: '10px' }}>
+                                                                <label htmlFor={inputId} style={{ fontSize: '12px', color: '#cbd5e1' }}>
+                                                                    {esAnotaciones
+                                                                        ? `Archivo de anotaciones (PDF, DOCX o TXT, máx. ${MAX_MB_CARPETA} MB)`
+                                                                        : `Archivo del informe (PDF o DOCX, máx. ${MAX_MB_CARPETA} MB)`}
+                                                                </label>
+                                                                <input
+                                                                    id={inputId}
+                                                                    type="file"
+                                                                    accept={config.extensiones.map((e) => `.${e}`).join(',')}
+                                                                    aria-invalid={Boolean(errorCampo)}
+                                                                    aria-describedby={errorCampo ? `${inputId}-error` : undefined}
+                                                                    onChange={(e) => elegirArchivo(archivo.tipo, e.target.files?.[0] || null)}
+                                                                    style={{ display: 'block', marginTop: '4px' }}
+                                                                />
+
+                                                                {esAnotaciones && (
+                                                                    <label style={{ display: 'flex', gap: '6px', alignItems: 'flex-start', fontSize: '12px', marginTop: '8px' }}>
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={autorizacionTranscripcion}
+                                                                            onChange={(e) => setAutorizacionTranscripcion(e.target.checked)}
+                                                                        />
+                                                                        <span>
+                                                                            El postulante autoriza el registro de la transcripción de su entrevista (Ley 19.628).
+                                                                        </span>
+                                                                    </label>
+                                                                )}
+
+                                                                {errorCampo && (
+                                                                    <span
+                                                                        id={`${inputId}-error`}
+                                                                        role="alert"
+                                                                        style={{ display: 'block', color: '#fca5a5', fontSize: '12px', marginTop: '5px' }}
+                                                                    >
+                                                                        {errorCampo}
+                                                                    </span>
+                                                                )}
+
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn-table-view"
+                                                                    style={{ marginTop: '8px' }}
+                                                                    disabled={
+                                                                        subiendo === archivo.tipo
+                                                                        || !archivosElegidos[archivo.tipo]
+                                                                        || (esAnotaciones && !autorizacionTranscripcion)
+                                                                    }
+                                                                    onClick={() => subirArchivo(archivo.tipo)}
+                                                                >
+                                                                    <FiUpload />{' '}
+                                                                    {subiendo === archivo.tipo
+                                                                        ? 'Subiendo...'
+                                                                        : `${archivo.disponible ? 'Reemplazar' : 'Subir'} ${esAnotaciones ? 'anotaciones' : 'informe'}`}
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
                         {/* RESUMEN DE BITÁCORA */}
                         <div className="trello-section-block">
                             <div className="section-block-title">
                                 <FiMessageSquare />
-                                <h4>Notas y Registros en Bitácora ({bitacoraHistorial.length})</h4>
+                                <h4>Bitácora de la solicitud ({bitacoraHistorial.length})</h4>
                             </div>
 
                             {bitacoraHistorial.length === 0 ? (
                                 <div className="description-box">
-                                    No se registran notas internas adicionales en la bitácora de esta carpeta.
+                                    Sin eventos aún.
                                 </div>
                             ) : (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                     {bitacoraHistorial.map((item, idx) => (
                                         <div key={item.id ?? idx} className="description-box">
-                                            <strong>[{(item.tipo || 'NOTA').toUpperCase()}]</strong>{' '}
-                                            {item.mensaje || item.contenido}{' '}
+                                            <strong>[{item.tipoEvento || 'EVENTO'}]</strong>{' '}
+                                            {item.observacion}{' '}
                                             <span style={{ color: '#94a3b8', fontSize: '12px' }}>
-                                                — {item.autorNombre || item.autor || 'Evaluador'}
+                                                — {item.nombreUsuario || 'Sistema'}
                                             </span>
                                         </div>
                                     ))}
@@ -578,17 +769,7 @@ const CarpetaPostulante = ({
                             </div>
                         )}
 
-                        <h5>Descargas y Exportación</h5>
-
-                        <button
-                            type="button"
-                            className="sidebar-action-btn primary-eval-btn"
-                            disabled={descargandoZip}
-                            onClick={handleDescargarCarpetaCompleta}
-                        >
-                            <FiDownload />{' '}
-                            {descargandoZip ? 'Generando carpeta...' : 'Descargar Carpeta Completa'}
-                        </button>
+                        <h5>Exportación</h5>
 
                         <button
                             type="button"

@@ -60,8 +60,20 @@ describe('DirectorioCandidatos', () => {
             if (url.includes('/bitacora')) {
                 return Promise.resolve({ data: [] });
             }
-            if (url.includes('/carpeta-zip')) {
-                return Promise.resolve({ data: new Blob(['zip'], { type: 'application/zip' }) });
+            if (url.endsWith('/carpeta')) {
+                return Promise.resolve({
+                    data: {
+                        solicitudId: 50,
+                        archivos: [
+                            { tipo: 'CV', nombre: 'cv.pdf', disponible: true },
+                            { tipo: 'INFORME', nombre: null, disponible: false },
+                            { tipo: 'ANOTACIONES', nombre: null, disponible: false }
+                        ]
+                    }
+                });
+            }
+            if (url.includes('/carpeta/')) {
+                return Promise.resolve({ data: new Blob(['pdf'], { type: 'application/pdf' }) });
             }
             return Promise.resolve({ data: [] });
         });
@@ -166,7 +178,7 @@ describe('DirectorioCandidatos', () => {
         expect(api.put).not.toHaveBeenCalled();
     });
 
-    it('abre la carpeta consolidada del postulante y permite descargarla', async () => {
+    it('abre la carpeta del postulante y descarga el CV desde /carpeta/cv', async () => {
         const user = userEvent.setup();
         global.URL.createObjectURL = vi.fn(() => 'blob:zip-url');
         global.URL.revokeObjectURL = vi.fn();
@@ -186,10 +198,10 @@ describe('DirectorioCandidatos', () => {
 
         expect(await screen.findByText(/Carpeta del Postulante/i)).toBeInTheDocument();
 
-        await user.click(screen.getByRole('button', { name: /Descargar Carpeta Completa/i }));
+        await user.click(await screen.findByRole('button', { name: /Descargar Currículum/i }));
 
         await waitFor(() => {
-            expect(api.get).toHaveBeenCalledWith('/candidatos/1/carpeta-zip', {
+            expect(api.get).toHaveBeenCalledWith(expect.stringMatching(/^\/solicitudes\/\d+\/carpeta\/cv$/), {
                 responseType: 'blob'
             });
         });

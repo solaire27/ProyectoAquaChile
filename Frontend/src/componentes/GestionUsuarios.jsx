@@ -292,10 +292,11 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                 onChange={(e) => actualizarCampoCrear('nombre', e.target.value)}
                                 placeholder="Ej: María Victoria Bustamante"
                                 className={erroresCrear.nombre ? 'field-input-error' : ''}
+                                aria-describedby={erroresCrear.nombre ? 'gestionusuarios-erroresCrear-nombre-error' : undefined}
                                 aria-invalid={Boolean(erroresCrear.nombre)}
                             />
                             {erroresCrear.nombre && (
-                                <span className="field-inline-error" role="alert">
+                                <span id="gestionusuarios-erroresCrear-nombre-error" className="field-inline-error" role="alert">
                                     <FiAlertCircle /> {erroresCrear.nombre}
                                 </span>
                             )}
@@ -310,10 +311,11 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                 onChange={(e) => actualizarCampoCrear('correo', e.target.value)}
                                 placeholder="psicologa@aquachile.cl"
                                 className={erroresCrear.correo ? 'field-input-error' : ''}
+                                aria-describedby={erroresCrear.correo ? 'gestionusuarios-erroresCrear-correo-error' : undefined}
                                 aria-invalid={Boolean(erroresCrear.correo)}
                             />
                             {erroresCrear.correo && (
-                                <span className="field-inline-error" role="alert">
+                                <span id="gestionusuarios-erroresCrear-correo-error" className="field-inline-error" role="alert">
                                     <FiAlertCircle /> {erroresCrear.correo}
                                 </span>
                             )}
@@ -329,10 +331,11 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                     onChange={(e) => actualizarCampoCrear('password', e.target.value)}
                                     placeholder="Mínimo 6 caracteres"
                                     className={erroresCrear.password ? 'field-input-error' : ''}
+                                    aria-describedby={erroresCrear.password ? 'gestionusuarios-erroresCrear-password-error' : undefined}
                                     aria-invalid={Boolean(erroresCrear.password)}
                                 />
                                 {erroresCrear.password && (
-                                    <span className="field-inline-error" role="alert">
+                                    <span id="gestionusuarios-erroresCrear-password-error" className="field-inline-error" role="alert">
                                         <FiAlertCircle /> {erroresCrear.password}
                                     </span>
                                 )}
@@ -344,6 +347,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                     value={form.rol}
                                     onChange={(e) => actualizarCampoCrear('rol', e.target.value)}
                                     className={erroresCrear.rol ? 'field-input-error' : ''}
+                                    aria-describedby={erroresCrear.rol ? 'gestionusuarios-erroresCrear-rol-error' : undefined}
                                     aria-invalid={Boolean(erroresCrear.rol)}
                                 >
                                     <option value="PSICOLOGO">PSICOLOGO</option>
@@ -352,7 +356,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                     <option value="ADMIN">ADMIN</option>
                                 </select>
                                 {erroresCrear.rol && (
-                                    <span className="field-inline-error" role="alert">
+                                    <span id="gestionusuarios-erroresCrear-rol-error" className="field-inline-error" role="alert">
                                         <FiAlertCircle /> {erroresCrear.rol}
                                     </span>
                                 )}
@@ -368,6 +372,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                 onChange={(e) => actualizarCampoCrear('correoNotificacion', e.target.value)}
                                 placeholder="correo.personal@gmail.com"
                                 className={erroresCrear.correoNotificacion ? 'field-input-error' : ''}
+                                aria-describedby={erroresCrear.correoNotificacion ? 'gestionusuarios-erroresCrear-correoNotificacion-error' : undefined}
                                 aria-invalid={Boolean(erroresCrear.correoNotificacion)}
                             />
                             {erroresCrear.correoNotificacion ? (
@@ -518,10 +523,11 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                     value={editForm.nombre}
                                     onChange={(e) => actualizarCampoEditar('nombre', e.target.value)}
                                     className={erroresEditar.nombre ? 'field-input-error' : ''}
+                                    aria-describedby={erroresEditar.nombre ? 'gestionusuarios-erroresEditar-nombre-error' : undefined}
                                     aria-invalid={Boolean(erroresEditar.nombre)}
                                 />
                                 {erroresEditar.nombre && (
-                                    <span className="field-inline-error" role="alert">
+                                    <span id="gestionusuarios-erroresEditar-nombre-error" className="field-inline-error" role="alert">
                                         <FiAlertCircle /> {erroresEditar.nombre}
                                     </span>
                                 )}
@@ -534,10 +540,11 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                     value={editForm.correo}
                                     onChange={(e) => actualizarCampoEditar('correo', e.target.value)}
                                     className={erroresEditar.correo ? 'field-input-error' : ''}
+                                    aria-describedby={erroresEditar.correo ? 'gestionusuarios-erroresEditar-correo-error' : undefined}
                                     aria-invalid={Boolean(erroresEditar.correo)}
                                 />
                                 {erroresEditar.correo && (
-                                    <span className="field-inline-error" role="alert">
+                                    <span id="gestionusuarios-erroresEditar-correo-error" className="field-inline-error" role="alert">
                                         <FiAlertCircle /> {erroresEditar.correo}
                                     </span>
                                 )}
@@ -550,6 +557,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                         value={editForm.rol}
                                         onChange={(e) => actualizarCampoEditar('rol', e.target.value)}
                                         className={erroresEditar.rol ? 'field-input-error' : ''}
+                                        aria-describedby={erroresEditar.rol ? 'gestionusuarios-erroresEditar-rol-error' : undefined}
                                         aria-invalid={Boolean(erroresEditar.rol)}
                                     >
                                         <option value="PSICOLOGO">PSICOLOGO</option>
@@ -558,7 +566,7 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                         <option value="ADMIN">ADMIN</option>
                                     </select>
                                     {erroresEditar.rol && (
-                                        <span className="field-inline-error" role="alert">
+                                        <span id="gestionusuarios-erroresEditar-rol-error" className="field-inline-error" role="alert">
                                             <FiAlertCircle /> {erroresEditar.rol}
                                         </span>
                                     )}
@@ -572,10 +580,11 @@ const GestionUsuarios = ({ usuarioActual }) => {
                                         onChange={(e) => actualizarCampoEditar('password', e.target.value)}
                                         placeholder="Dejar vacío para mantener"
                                         className={erroresEditar.password ? 'field-input-error' : ''}
+                                        aria-describedby={erroresEditar.password ? 'gestionusuarios-erroresEditar-password-error' : undefined}
                                         aria-invalid={Boolean(erroresEditar.password)}
                                     />
                                     {erroresEditar.password && (
-                                        <span className="field-inline-error" role="alert">
+                                        <span id="gestionusuarios-erroresEditar-password-error" className="field-inline-error" role="alert">
                                             <FiAlertCircle /> {erroresEditar.password}
                                         </span>
                                     )}

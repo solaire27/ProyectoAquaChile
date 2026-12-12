@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
     FiBriefcase, FiPlus, FiEdit2, FiTrash2, FiX,
     FiAlertCircle, FiCheckCircle, FiMapPin, FiInfo,
@@ -52,7 +52,6 @@ const estadoInicialForm = {
 
 const GestionOfertas = () => {
     const [ofertas, setOfertas] = useState([]);
-    const [estadosLocales, setEstadosLocales] = useState({});
     const [loading, setLoading] = useState(true);
     const [filtroEstado, setFiltroEstado] = useState('TODAS');
     const [busqueda, setBusqueda] = useState('');
@@ -81,16 +80,9 @@ const GestionOfertas = () => {
     };
 
     const obtenerEstadoEfectivo = (oferta) => {
+        // El estado lo define SOLO el backend (enum EstadoOferta en la columna `estado`)
         const raw = (oferta?.estado || '').toString().trim().toUpperCase();
-        if (raw === 'BORRADOR' || raw === 'PUBLICADA' || raw === 'CERRADA') {
-            return raw;
-        }
-        if (oferta?.id && estadosLocales[oferta.id]) {
-            const local = estadosLocales[oferta.id];
-            if (oferta.estadoActivo && local === 'PUBLICADA') return 'PUBLICADA';
-            if (!oferta.estadoActivo && (local === 'BORRADOR' || local === 'CERRADA')) return local;
-        }
-        return oferta?.estadoActivo ? 'PUBLICADA' : 'CERRADA';
+        return ESTADOS_OFERTA[raw] ? raw : 'BORRADOR';
     };
 
     const cargarOfertas = async () => {
@@ -119,7 +111,7 @@ const GestionOfertas = () => {
             if (base[est] !== undefined) base[est] += 1;
         });
         return base;
-    }, [ofertas, estadosLocales]);
+    }, [ofertas]);
 
     const ofertasFiltradas = useMemo(() => {
         const q = busqueda.trim().toLowerCase();
@@ -133,7 +125,7 @@ const GestionOfertas = () => {
                 (of.ubicacion || '').toLowerCase().includes(q);
             return coincideEstado && coincideTexto;
         });
-    }, [ofertas, filtroEstado, busqueda, estadosLocales]);
+    }, [ofertas, filtroEstado, busqueda]);
 
     const abrirCrear = () => {
         setEditandoId(null);
@@ -216,23 +208,18 @@ const GestionOfertas = () => {
             ubicacion: form.ubicacion.trim(),
             rangoSalarial: form.rangoSalarial.trim(),
             cuposDisponibles: Number.isNaN(cuposNum) ? 0 : Math.max(0, cuposNum),
-            estado: estadoFinal,
-            estadoActivo: estadoFinal === 'PUBLICADA'
+            estado: estadoFinal
         };
 
         try {
             if (editandoId) {
                 await api.put(`/ofertas/${editandoId}`, payload);
-                setEstadosLocales(prev => ({ ...prev, [editandoId]: estadoFinal }));
                 mostrarToast(
                     `Oferta actualizada (${ESTADOS_OFERTA[estadoFinal]?.label || estadoFinal}).`,
                     'success'
                 );
             } else {
-                const { data } = await api.post('/ofertas', payload);
-                if (data?.id) {
-                    setEstadosLocales(prev => ({ ...prev, [data.id]: estadoFinal }));
-                }
+                await api.post('/ofertas', payload);
                 mostrarToast(
                     estadoFinal === 'BORRADOR'
                         ? 'Oferta guardada como Borrador (oculta en el portal público).'
@@ -259,16 +246,10 @@ const GestionOfertas = () => {
         const estadoActual = obtenerEstadoEfectivo(oferta);
         if (estadoActual === nuevoEstado) return;
 
-        const esPublicada = nuevoEstado === 'PUBLICADA';
-
         try {
             await api.patch(`/ofertas/${oferta.id}/estado`, null, {
-                params: {
-                    activo: esPublicada,
-                    estado: nuevoEstado
-                }
+                params: { estado: nuevoEstado }
             });
-            setEstadosLocales(prev => ({ ...prev, [oferta.id]: nuevoEstado }));
 
             const mensajesEstado = {
                 BORRADOR: `Oferta "${oferta.tituloCargo}" movida a Borrador.`,
@@ -486,6 +467,15 @@ const GestionOfertas = () => {
                                                         <button
                                                             type="button"
                                                             className="btn-table-view"
+                                                            onClick={() => cambiarEstadoOferta(oferta, 'BORRADOR')}
+                                                        >
+                                                            <FiFileText /> Despublicar
+                                                        </button>
+                                                    )}
+                                                    {estadoKey === 'PUBLICADA' && (
+                                                        <button
+                                                            type="button"
+                                                            className="btn-table-view"
                                                             onClick={() => cambiarEstadoOferta(oferta, 'CERRADA')}
                                                         >
                                                             <FiLock /> Cerrar
@@ -497,7 +487,7 @@ const GestionOfertas = () => {
                                                             className="btn-table-view"
                                                             onClick={() => cambiarEstadoOferta(oferta, 'PUBLICADA')}
                                                         >
-                                                            <FiGlobe /> Republicar
+                                                            <FiGlobe /> Reabrir
                                                         </button>
                                                     )}
                                                     <button
@@ -558,10 +548,11 @@ const GestionOfertas = () => {
                                         onChange={(e) => actualizarCampo('tituloCargo', e.target.value)}
                                         placeholder="Ej: Operario de Planta"
                                         className={erroresForm.tituloCargo ? 'field-input-error' : ''}
+                                        aria-describedby={erroresForm.tituloCargo ? 'gestionofertas-erroresForm-tituloCargo-error' : undefined}
                                         aria-invalid={Boolean(erroresForm.tituloCargo)}
                                     />
                                     {erroresForm.tituloCargo && (
-                                        <span className="field-inline-error" role="alert">
+                                        <span id="gestionofertas-erroresForm-tituloCargo-error" className="field-inline-error" role="alert">
                                             <FiAlertCircle /> {erroresForm.tituloCargo}
                                         </span>
                                     )}
@@ -574,6 +565,7 @@ const GestionOfertas = () => {
                                         value={form.estado}
                                         onChange={(e) => actualizarCampo('estado', e.target.value)}
                                         className={erroresForm.estado ? 'field-input-error' : ''}
+                                        aria-describedby={erroresForm.estado ? 'gestionofertas-erroresForm-estado-error' : undefined}
                                         aria-invalid={Boolean(erroresForm.estado)}
                                     >
                                         <option value="BORRADOR">Borrador (Oculta en portal)</option>
@@ -581,7 +573,7 @@ const GestionOfertas = () => {
                                         <option value="CERRADA">Cerrada (Sin recepción)</option>
                                     </select>
                                     {erroresForm.estado && (
-                                        <span className="field-inline-error" role="alert">
+                                        <span id="gestionofertas-erroresForm-estado-error" className="field-inline-error" role="alert">
                                             <FiAlertCircle /> {erroresForm.estado}
                                         </span>
                                     )}
@@ -596,6 +588,7 @@ const GestionOfertas = () => {
                                         value={form.familiaCargo}
                                         onChange={(e) => actualizarCampo('familiaCargo', e.target.value)}
                                         className={erroresForm.familiaCargo ? 'field-input-error' : ''}
+                                        aria-describedby={erroresForm.familiaCargo ? 'gestionofertas-erroresForm-familiaCargo-error' : undefined}
                                         aria-invalid={Boolean(erroresForm.familiaCargo)}
                                     >
                                         {FAMILIAS.map(fam => (
@@ -603,7 +596,7 @@ const GestionOfertas = () => {
                                         ))}
                                     </select>
                                     {erroresForm.familiaCargo && (
-                                        <span className="field-inline-error" role="alert">
+                                        <span id="gestionofertas-erroresForm-familiaCargo-error" className="field-inline-error" role="alert">
                                             <FiAlertCircle /> {erroresForm.familiaCargo}
                                         </span>
                                     )}
@@ -617,10 +610,11 @@ const GestionOfertas = () => {
                                         value={form.cuposDisponibles}
                                         onChange={(e) => actualizarCampo('cuposDisponibles', e.target.value)}
                                         className={erroresForm.cuposDisponibles ? 'field-input-error' : ''}
+                                        aria-describedby={erroresForm.cuposDisponibles ? 'gestionofertas-erroresForm-cuposDisponibles-error' : undefined}
                                         aria-invalid={Boolean(erroresForm.cuposDisponibles)}
                                     />
                                     {erroresForm.cuposDisponibles && (
-                                        <span className="field-inline-error" role="alert">
+                                        <span id="gestionofertas-erroresForm-cuposDisponibles-error" className="field-inline-error" role="alert">
                                             <FiAlertCircle /> {erroresForm.cuposDisponibles}
                                         </span>
                                     )}
@@ -672,10 +666,11 @@ const GestionOfertas = () => {
                                     onChange={(e) => actualizarCampo('descripcion', e.target.value)}
                                     placeholder="Resumen del rol y propósito del cargo dentro de AquaChile..."
                                     className={erroresForm.descripcion ? 'field-input-error' : ''}
+                                    aria-describedby={erroresForm.descripcion ? 'gestionofertas-erroresForm-descripcion-error' : undefined}
                                     aria-invalid={Boolean(erroresForm.descripcion)}
                                 />
                                 {erroresForm.descripcion && (
-                                    <span className="field-inline-error" role="alert">
+                                    <span id="gestionofertas-erroresForm-descripcion-error" className="field-inline-error" role="alert">
                                         <FiAlertCircle /> {erroresForm.descripcion}
                                     </span>
                                 )}

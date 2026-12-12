@@ -1524,9 +1524,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                 </div>
                                 <BitacoraSolicitud
                                     solicitud={solicitudSeleccionada}
-                                    usuario={usuario}
-                                    soloLectura={esAnalista || esJefatura}
-                                    onNotificar={mostrarToast}
+                                    usuario={{ ...usuario, rol: rolActual }}
                                 />
                             </div>
 
@@ -1662,6 +1660,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                     obtenerIniciales={obtenerIniciales}
                     obtenerColorFamilia={obtenerColorFamilia}
                     soloLectura={esJefatura}
+                    rol={rolActual}
                     onNotificar={mostrarToast}
                     onClose={() => setCarpetaSolicitudModal(null)}
                 />
@@ -1727,7 +1726,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                         }}
                                     />
                                     {erroresEntrevista.fecha && (
-                                        <span className="field-inline-error" role="alert">
+                                        <span id="dashboardpsicologo-erroresEntrevista-fecha-error" className="field-inline-error" role="alert">
                                             <FiAlertCircle /> {erroresEntrevista.fecha}
                                         </span>
                                     )}
@@ -1744,7 +1743,7 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                         }}
                                     />
                                     {erroresEntrevista.hora && (
-                                        <span className="field-inline-error" role="alert">
+                                        <span id="dashboardpsicologo-erroresEntrevista-hora-error" className="field-inline-error" role="alert">
                                             <FiAlertCircle /> {erroresEntrevista.hora}
                                         </span>
                                     )}
@@ -1894,13 +1893,14 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                 }}
                                 className={`modal-select ${erroresEvaluacion.resultadoGeneral ? 'field-input-error' : ''}`}
                                 aria-invalid={Boolean(erroresEvaluacion.resultadoGeneral)}
+                                aria-describedby={erroresEvaluacion.resultadoGeneral ? 'dashboardpsicologo-erroresEvaluacion-resultadoGeneral-error' : undefined}
                             >
                                 <option value="Apto">Apto</option>
                                 <option value="Apto con Observaciones">Apto con Observaciones</option>
                                 <option value="No Apto">No Apto</option>
                             </select>
                             {erroresEvaluacion.resultadoGeneral && (
-                                <span className="field-inline-error" role="alert">
+                                <span id="dashboardpsicologo-erroresEvaluacion-resultadoGeneral-error" className="field-inline-error" role="alert">
                                     <FiAlertCircle /> {erroresEvaluacion.resultadoGeneral}
                                 </span>
                             )}
@@ -1917,9 +1917,10 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
                                 rows="4"
                                 placeholder="Escribe las fortalezas, brechas detectadas o comentarios de la entrevista..."
                                 aria-invalid={Boolean(erroresEvaluacion.observaciones)}
+                                aria-describedby={erroresEvaluacion.observaciones ? 'dashboardpsicologo-erroresEvaluacion-observaciones-error' : undefined}
                             />
                             {erroresEvaluacion.observaciones && (
-                                <span className="field-inline-error" role="alert">
+                                <span id="dashboardpsicologo-erroresEvaluacion-observaciones-error" className="field-inline-error" role="alert">
                                     <FiAlertCircle /> {erroresEvaluacion.observaciones}
                                 </span>
                             )}
