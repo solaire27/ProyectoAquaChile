@@ -224,4 +224,57 @@ describe('CarpetaPostulante', () => {
         await user.click(await screen.findByRole('button', { name: /Descargar Currículum/i }));
         await waitFor(() => expect(onNotificar).toHaveBeenCalledWith('Archivo no encontrado', 'error'));
     });
+
+    it('desde la Bandeja (solo solicitud) pide GET /candidatos/{id} y muestra correo, teléfono y fecha de nacimiento', async () => {
+        api.get.mockImplementation((url) => {
+            if (url === '/candidatos/1') return Promise.resolve({ data: candidatoMock });
+            if (url.endsWith('/bitacora')) return Promise.resolve({ data: [] });
+            if (url.endsWith('/carpeta')) return Promise.resolve({ data: carpetaMock });
+            return Promise.resolve({ data: null });
+        });
+        render(
+            <CarpetaPostulante
+                solicitudActual={solicitudesMock[0]}
+                solicitudes={solicitudesMock}
+                rol="PSICOLOGO"
+                onClose={vi.fn()}
+            />
+        );
+
+        expect(await screen.findByText('camila@correo.cl')).toBeInTheDocument();
+        expect(screen.getByText('+56912345678')).toBeInTheDocument();
+        expect(screen.getByText('15-05-1995')).toBeInTheDocument();
+        expect(api.get).toHaveBeenCalledWith('/candidatos/1');
+        expect(screen.queryByText('No registrado')).not.toBeInTheDocument();
+    });
+
+    it('no vuelve a pedir el candidato si ya viene completo desde el Directorio', async () => {
+        mockApiCarpeta();
+        renderCarpeta({ rol: 'PSICOLOGO' });
+        await waitFor(() => expect(api.get).toHaveBeenCalledWith('/solicitudes/50/bitacora'));
+        expect(api.get).not.toHaveBeenCalledWith('/candidatos/1');
+        expect(screen.getByText('15-05-1995')).toBeInTheDocument();
+    });
+
+    it('si GET /candidatos/{id} falla, deja "No registrado" sin romper la carpeta', async () => {
+        api.get.mockImplementation((url) => {
+            if (url.startsWith('/candidatos/')) return Promise.reject({ response: { status: 403 } });
+            if (url.endsWith('/bitacora')) return Promise.resolve({ data: [] });
+            if (url.endsWith('/carpeta')) return Promise.resolve({ data: carpetaMock });
+            return Promise.resolve({ data: null });
+        });
+        render(
+            <CarpetaPostulante
+                solicitudActual={solicitudesMock[0]}
+                solicitudes={solicitudesMock}
+                rol="PSICOLOGO"
+                onClose={vi.fn()}
+            />
+        );
+
+        await waitFor(() => expect(api.get).toHaveBeenCalledWith('/candidatos/1'));
+        expect(screen.getAllByText('No registrado').length).toBe(2);
+        expect(screen.getByText('No registrada')).toBeInTheDocument();
+        expect(screen.getByText('18765432-1')).toBeInTheDocument();
+    });
 });
