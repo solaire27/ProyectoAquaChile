@@ -7,6 +7,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -53,6 +54,8 @@ public class EntraIdSimuladoService {
     // Par de claves del "proveedor" simulado. Se genera al iniciar (no hay secretos en el repo).
     private final KeyPair clavesProveedor;
 
+    // Hay dos constructores (el otro recibe un Clock para los tests): @Autowired le indica a Spring cuál usar.
+    @Autowired
     public EntraIdSimuladoService(
             UsuarioService usuarioService,
             UsuarioRepository usuarioRepository,
