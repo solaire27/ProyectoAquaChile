@@ -91,8 +91,10 @@ const NuevaPostulacion = ({
         }
     };
 
-    const handleFileChange = (e) => {
-        const archivo = e.target.files[0];
+    const [arrastrando, setArrastrando] = useState(false);
+
+    // Valida y guarda el CV, venga del selector de archivos o de arrastrar y soltar.
+    const procesarArchivoCv = (archivo, input) => {
         setErrorGeneral('');
         if (!archivo) {
             setCvFile(null);
@@ -105,7 +107,7 @@ const NuevaPostulacion = ({
 
         if (!esPdf) {
             setCvFile(null);
-            e.target.value = '';
+            if (input) input.value = '';
             setErroresCampos(prev => ({
                 ...prev,
                 cvFile: 'Solo se permiten archivos en formato PDF.'
@@ -115,7 +117,7 @@ const NuevaPostulacion = ({
 
         if (archivo.size > MAX_PDF_SIZE_BYTES) {
             setCvFile(null);
-            e.target.value = '';
+            if (input) input.value = '';
             setErroresCampos(prev => ({
                 ...prev,
                 cvFile: 'El archivo PDF supera el tamaño máximo permitido de 5 MB.'
@@ -125,6 +127,25 @@ const NuevaPostulacion = ({
 
         setCvFile(archivo);
         setErroresCampos(prev => ({ ...prev, cvFile: null }));
+    };
+
+    const handleFileChange = (e) => procesarArchivoCv(e.target.files[0], e.target);
+
+    const handleDragOver = (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        if (!arrastrando) setArrastrando(true);
+    };
+
+    const handleDragLeave = (e) => {
+        e.preventDefault();
+        if (!e.currentTarget.contains(e.relatedTarget)) setArrastrando(false);
+    };
+
+    const handleDrop = (e) => {
+        e.preventDefault();
+        setArrastrando(false);
+        procesarArchivoCv(e.dataTransfer.files?.[0], null);
     };
 
     const validar = () => {
@@ -449,7 +470,12 @@ const NuevaPostulacion = ({
                         </label>
                         <label
                             htmlFor="np-cv-upload"
-                            className={`modern-cv-dropzone ${erroresCampos.cvFile ? 'dropzone-error' : ''}`}
+                            className={`modern-cv-dropzone ${erroresCampos.cvFile ? 'dropzone-error' : ''} ${arrastrando ? 'is-dragging' : ''}`}
+                            onDragOver={handleDragOver}
+                            onDragEnter={handleDragOver}
+                            onDragLeave={handleDragLeave}
+                            onDrop={handleDrop}
+                            data-testid="cv-dropzone"
                         >
                             <input
                                 key={fileInputKey}
@@ -464,7 +490,9 @@ const NuevaPostulacion = ({
                                 <strong>
                                     {cvFile
                                         ? `${cvFile.name} (${(cvFile.size / (1024 * 1024)).toFixed(2)} MB)`
-                                        : 'Haz clic aquí para adjuntar el CV en formato PDF (máx. 5 MB)'}
+                                        : arrastrando
+                                            ? 'Suelta el PDF para adjuntarlo'
+                                            : 'Haz clic o arrastra aquí el CV en formato PDF (máx. 5 MB)'}
                                 </strong>
                                 <span>La IA analizará el currículum automáticamente cuando avance a "Pendientes de Revisión"</span>
                             </div>

@@ -88,10 +88,12 @@ describe('NuevaPostulacion', () => {
         await user.type(screen.getByLabelText(/Teléfono/i), '+56912345678');
         await user.type(screen.getByLabelText(/Correo Electrónico/i), 'sofia@ejemplo.cl');
 
-        const selectsFecha = document.querySelectorAll('#np-fecha select, .create-field select');
-        await user.selectOptions(selectsFecha[0], '15');
-        await user.selectOptions(selectsFecha[1], '05');
-        await user.selectOptions(selectsFecha[2], '1995');
+        // Calendario de fecha de nacimiento: año -> mes -> día
+        await user.click(document.getElementById('np-fecha'));
+        await user.click(screen.getByRole('button', { name: '1995' }));
+        await user.click(screen.getByRole('button', { name: 'Mayo 1995' }));
+        await user.click(screen.getByRole('button', { name: /^15 de mayo de 1995$/i }));
+        expect(document.getElementById('np-fecha')).toHaveTextContent(/15 de mayo de 1995/i);
 
         const inputFile = document.querySelector('#np-cv-upload');
         const pdfFile = new File(['%PDF-1.4'], 'cv.pdf', { type: 'application/pdf' });
@@ -102,5 +104,22 @@ describe('NuevaPostulacion', () => {
 
         await user.click(screen.getByRole('button', { name: /Limpiar Campos/i }));
         expect(screen.getByLabelText(/RUT/i).value).toBe('');
+    });
+
+    it('permite arrastrar y soltar el CV y rechaza PDF de más de 5 MB', async () => {
+        api.get.mockResolvedValueOnce({ data: [] });
+        render(<NuevaPostulacion />);
+
+        const zona = screen.getByTestId('cv-dropzone');
+        const grande = new File([new Uint8Array(6 * 1024 * 1024)], 'grande.pdf', { type: 'application/pdf' });
+        fireEvent.dragOver(zona, { dataTransfer: { files: [grande], dropEffect: 'none' } });
+        expect(zona).toHaveClass('is-dragging');
+        fireEvent.drop(zona, { dataTransfer: { files: [grande] } });
+        expect(await screen.findByText(/supera el tamaño máximo permitido de 5 MB/i)).toBeInTheDocument();
+
+        const pdf = new File(['%PDF-1.4'], 'cv_np.pdf', { type: 'application/pdf' });
+        fireEvent.drop(zona, { dataTransfer: { files: [pdf] } });
+        expect(await screen.findByText(/cv_np\.pdf/)).toBeInTheDocument();
+        expect(zona).not.toHaveClass('is-dragging');
     });
 });

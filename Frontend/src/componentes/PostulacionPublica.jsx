@@ -115,8 +115,10 @@ const PostulacionPublica = () => {
         }
     };
 
-    const handleFileChange = (e) => {
-        const archivo = e.target.files[0];
+    const [arrastrando, setArrastrando] = useState(false);
+
+    // Valida y guarda el CV, venga del selector de archivos o de arrastrar y soltar.
+    const procesarArchivoCv = (archivo, input) => {
         if (!archivo) {
             setCvFile(null);
             return;
@@ -128,7 +130,7 @@ const PostulacionPublica = () => {
 
         if (!esPdf) {
             setCvFile(null);
-            e.target.value = '';
+            if (input) input.value = '';
             setErroresCampos(prev => ({
                 ...prev,
                 cvFile: 'Solo se permiten archivos en formato PDF.'
@@ -138,7 +140,7 @@ const PostulacionPublica = () => {
 
         if (archivo.size > MAX_PDF_SIZE_BYTES) {
             setCvFile(null);
-            e.target.value = '';
+            if (input) input.value = '';
             setErroresCampos(prev => ({
                 ...prev,
                 cvFile: 'El archivo supera el tamaño máximo permitido de 5 MB.'
@@ -148,6 +150,25 @@ const PostulacionPublica = () => {
 
         setCvFile(archivo);
         setErroresCampos(prev => ({ ...prev, cvFile: null }));
+    };
+
+    const handleFileChange = (e) => procesarArchivoCv(e.target.files[0], e.target);
+
+    const handleDragOver = (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        if (!arrastrando) setArrastrando(true);
+    };
+
+    const handleDragLeave = (e) => {
+        e.preventDefault();
+        if (!e.currentTarget.contains(e.relatedTarget)) setArrastrando(false);
+    };
+
+    const handleDrop = (e) => {
+        e.preventDefault();
+        setArrastrando(false);
+        procesarArchivoCv(e.dataTransfer.files?.[0], null);
     };
 
     const validarFormulario = () => {
@@ -430,7 +451,14 @@ const PostulacionPublica = () => {
                             <label htmlFor="cv-upload">
                                 Currículum Vitae (PDF, máx. 5 MB) <span className="required-mark">*</span>
                             </label>
-                            <div className={`file-upload-wrapper ${erroresCampos.cvFile ? 'upload-error' : ''}`}>
+                            <div
+                                className={`file-upload-wrapper ${erroresCampos.cvFile ? 'upload-error' : ''} ${arrastrando ? 'is-dragging' : ''}`}
+                                onDragOver={handleDragOver}
+                                onDragEnter={handleDragOver}
+                                onDragLeave={handleDragLeave}
+                                onDrop={handleDrop}
+                                data-testid="cv-dropzone"
+                            >
                                 <input
                                     type="file"
                                     onChange={handleFileChange}
@@ -443,7 +471,9 @@ const PostulacionPublica = () => {
                                     <span>
                                         {cvFile
                                             ? `${cvFile.name} (${(cvFile.size / (1024 * 1024)).toFixed(2)} MB)`
-                                            : 'Haz clic para seleccionar o arrastra tu CV en PDF aquí (máx. 5 MB)'}
+                                            : arrastrando
+                                                ? 'Suelta el PDF para adjuntarlo'
+                                                : 'Haz clic para seleccionar o arrastra tu CV en PDF aquí (máx. 5 MB)'}
                                     </span>
                                 </label>
                             </div>

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import GestionOfertas from './GestionOfertas';
@@ -166,9 +166,12 @@ describe('GestionOfertas', () => {
             });
         });
 
-        // Cambiar estado de Operario de Planta mediante el selector a Cerrada
-        const selectorEstado = screen.getByLabelText('Estado de Operario de Planta');
-        await user.selectOptions(selectorEstado, 'CERRADA');
+        // La columna Estado ya no tiene selector (era redundante con Acciones)
+        expect(screen.queryByLabelText('Estado de Operario de Planta')).not.toBeInTheDocument();
+
+        // Cerrar Operario de Planta con el botón de su fila
+        const fila = screen.getByText('Operario de Planta').closest('tr');
+        await user.click(within(fila).getByRole('button', { name: /Cerrar/i }));
         await waitFor(() => {
             expect(api.patch).toHaveBeenCalledWith('/ofertas/1/estado', null, {
                 params: { estado: 'CERRADA' }

@@ -343,6 +343,18 @@
   transform: translateY(-2px);
 }
 
+.file-upload-wrapper.is-dragging .file-upload-label {
+  background-color: #fff7ed;
+  border-color: #f26522 !important;
+  border-style: solid !important;
+  color: #c2410c !important;
+}
+
+.file-upload-wrapper.is-dragging .upload-icon {
+  color: #f26522;
+  transform: translateY(-2px);
+}
+
 .upload-error .file-upload-label {
   border-color: #ef4444 !important;
   background-color: #fef2f2;

@@ -427,24 +427,6 @@ const GestionOfertas = () => {
                                                         {cfgEstado.label}
                                                     </span>
 
-                                                    <select
-                                                        aria-label={`Estado de ${oferta.tituloCargo}`}
-                                                        value={estadoKey}
-                                                        onChange={(e) => cambiarEstadoOferta(oferta, e.target.value)}
-                                                        style={{
-                                                            fontSize: '11.5px',
-                                                            padding: '3px 8px',
-                                                            borderRadius: '6px',
-                                                            backgroundColor: 'rgba(15, 23, 42, 0.85)',
-                                                            color: '#e2e8f0',
-                                                            border: '1px solid rgba(148, 163, 184, 0.3)',
-                                                            cursor: 'pointer'
-                                                        }}
-                                                    >
-                                                        <option value="BORRADOR">Borrador</option>
-                                                        <option value="PUBLICADA">Publicada</option>
-                                                        <option value="CERRADA">Cerrada</option>
-                                                    </select>
                                                 </div>
                                             </td>
                                             <td>

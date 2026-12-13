@@ -84,4 +84,31 @@ describe('CalendarioEntrevistas', () => {
             screen.getByText(/No se pudo crear el evento en Google Calendar; la invitación salió por correo/i)
         ).toBeInTheDocument();
     });
+
+    it('permite saltar de mes y año desde el título del calendario, y volver con "Hoy"', async () => {
+        const user = userEvent.setup();
+        render(
+            <CalendarioEntrevistas
+                solicitudes={[]}
+                esAdmin={true}
+                obtenerColorFamilia={() => ({ bg: '#7c3aed', text: '#fff' })}
+                obtenerIniciales={() => 'MS'}
+                onSeleccionarSolicitud={vi.fn()}
+            />
+        );
+
+        const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        const hoy = new Date();
+        const trigger = screen.getByRole('button', { name: /Cambiar mes y año/i });
+        expect(trigger).toHaveTextContent(`${MESES[hoy.getMonth()]} ${hoy.getFullYear()}`);
+
+        await user.click(trigger);
+        await user.click(screen.getByRole('button', { name: 'Año siguiente' }));
+        await user.click(screen.getByRole('button', { name: `Marzo ${hoy.getFullYear() + 1}` }));
+        expect(trigger).toHaveTextContent(`Marzo ${hoy.getFullYear() + 1}`);
+        expect(screen.getByRole('heading', { name: `Marzo ${hoy.getFullYear() + 1}` })).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: 'Hoy' }));
+        expect(trigger).toHaveTextContent(`${MESES[hoy.getMonth()]} ${hoy.getFullYear()}`);
+    });
 });

@@ -160,6 +160,10 @@ describe('CarpetaPostulante', () => {
 
         await user.upload(input, archivoPdf('informe.pdf'));
         expect(screen.getByRole('button', { name: /Reemplazar informe/i })).toBeEnabled();
+        // Selector de archivo con estilo del portal: muestra el nombre elegido
+        expect(input).toHaveClass('carpeta-file-input');
+        expect(screen.getByTestId('archivo-INFORME')).toHaveTextContent('informe.pdf');
+        expect(screen.getByTestId('archivo-ANOTACIONES')).toHaveTextContent('Ningún archivo seleccionado');
     });
 
     it.each([
