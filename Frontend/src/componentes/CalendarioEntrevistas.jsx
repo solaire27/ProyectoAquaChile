@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
-    FiCalendar, FiChevronLeft, FiChevronRight, FiClock,
+    FiChevronLeft, FiChevronRight, FiClock,
     FiUserCheck, FiMapPin, FiExternalLink, FiEye, FiFilter, FiVideo
 } from 'react-icons/fi';
+import { NavegadorMesAnio } from './SelectorFecha';
 
 const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const MESES = [
@@ -241,9 +242,10 @@ const CalendarioEntrevistas = ({
                 {/* PANEL IZQUIERDO: GRILLA MENSUAL */}
                 <section className="calendar-main-card">
                     <div className="calendar-nav-header">
-                        <h2>
-                            <FiCalendar /> {MESES[mesActual.getMonth()]} {mesActual.getFullYear()}
+                        <h2 className="sr-only-calendar">
+                            {MESES[mesActual.getMonth()]} {mesActual.getFullYear()}
                         </h2>
+                        <NavegadorMesAnio fecha={mesActual} onChange={setMesActual} />
                         <div className="calendar-nav-btns">
                             <button type="button" className="cal-nav-btn" onClick={irMesAnterior} title="Mes anterior">
                                 <FiChevronLeft />

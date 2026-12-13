@@ -3,7 +3,7 @@ import {
     FiFolder, FiDownload, FiFileText, FiUser, FiBriefcase,
     FiCheckCircle, FiClock, FiCpu, FiMessageSquare, FiX,
     FiExternalLink, FiPrinter, FiCalendar, FiCreditCard,
-    FiMail, FiPhone, FiAward, FiAlertCircle, FiLock, FiUpload
+    FiMail, FiPhone, FiAward, FiAlertCircle, FiLock, FiUpload, FiPaperclip
 } from 'react-icons/fi';
 import api from '../services/api';
 import { analizarEstadoIa, parsearAnalisisIa } from '../utils/iaHelper';
@@ -681,11 +681,19 @@ const CarpetaPostulante = ({
                                                                     aria-invalid={Boolean(errorCampo)}
                                                                     aria-describedby={errorCampo ? `${inputId}-error` : undefined}
                                                                     onChange={(e) => elegirArchivo(archivo.tipo, e.target.files?.[0] || null)}
-                                                                    style={{ display: 'block', marginTop: '4px' }}
+                                                                    className="carpeta-file-input"
                                                                 />
+                                                                <div className={`carpeta-file-picker ${errorCampo ? 'has-error' : ''}`}>
+                                                                    <label htmlFor={inputId} className="carpeta-file-btn">
+                                                                        <FiPaperclip aria-hidden="true" /> Seleccionar archivo
+                                                                    </label>
+                                                                    <span className={`carpeta-file-name ${archivosElegidos[archivo.tipo] ? 'is-chosen' : ''}`}>
+                                                                        {archivosElegidos[archivo.tipo]?.name || 'Ningún archivo seleccionado'}
+                                                                    </span>
+                                                                </div>
 
                                                                 {esAnotaciones && (
-                                                                    <label style={{ display: 'flex', gap: '6px', alignItems: 'flex-start', fontSize: '12px', marginTop: '8px' }}>
+                                                                    <label className="carpeta-check">
                                                                         <input
                                                                             type="checkbox"
                                                                             checked={autorizacionTranscripcion}

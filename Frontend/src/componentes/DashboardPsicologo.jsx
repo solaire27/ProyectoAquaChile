@@ -29,6 +29,7 @@ import {
     SelectorHoraEntrevista
 } from './SelectorFecha';
 import './DashboardPsicologo.css';
+import './PortalTema.css';
 import AquaLoader from './AquaLoader';
 import LogoAquaChile from './LogoAquaChile';
 
@@ -1019,10 +1020,10 @@ const DashboardPsicologo = ({ usuario, alCerrarSesion }) => {
             <header className="trello-topbar">
                 <div className="topbar-left">
                     <Link to="/" className="trello-brand" style={{ textDecoration: 'none' }}>
-                        <div className="brand-wave" aria-hidden="true">
-                            <LogoAquaChile size={20} />
-                        </div>
-                        <span className="brand-name">AquaChile</span>
+                        <LogoAquaChile size={26} className="brand-diamonds" />
+                        <span className="brand-name brand-name-cinzel">
+                            <span className="cap-big">A</span>QUA<span className="cap-big">C</span>HILE
+                        </span>
                     </Link>
                     <span className="workspace-badge">{badgePortal}</span>
                     {esJefatura && (

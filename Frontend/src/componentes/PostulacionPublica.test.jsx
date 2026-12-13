@@ -13,14 +13,11 @@ vi.mock('../services/api', () => ({
 }));
 
 const seleccionarFechaNacimiento = async (user) => {
-    const selects = screen.getAllByRole('combobox');
-    // SelectorFechaNacimiento renderiza 3 selects (año/mes/día) antes de familiaCargo y cargoPostulacion
-    for (const sel of selects.slice(0, 3)) {
-        const opciones = Array.from(sel.options).map(o => o.value).filter(Boolean);
-        if (opciones.length > 0) {
-            await user.selectOptions(sel, opciones[Math.min(5, opciones.length - 1)]);
-        }
-    }
+    // Calendario desplegable: con el campo vacío abre en años -> meses -> días
+    await user.click(document.getElementById('fechaNacimiento'));
+    await user.click(screen.getByRole('button', { name: '1995' }));
+    await user.click(screen.getByRole('button', { name: 'Mayo 1995' }));
+    await user.click(screen.getByRole('button', { name: /^15 de mayo de 1995$/i }));
 };
 
 describe('PostulacionPublica', () => {
@@ -122,5 +119,31 @@ describe('PostulacionPublica', () => {
 
         const alerta = await screen.findByRole('alert');
         expect(alerta).toHaveTextContent(/El RUT ya se encuentra postulando/i);
+    });
+
+    it('permite arrastrar y soltar el CV en la zona de documentación (con la misma validación)', async () => {
+        render(
+            <MemoryRouter>
+                <PostulacionPublica />
+            </MemoryRouter>
+        );
+        await waitFor(() => expect(api.get).toHaveBeenCalled());
+
+        const zona = screen.getByTestId('cv-dropzone');
+        const txt = new File(['hola'], 'cv.txt', { type: 'text/plain' });
+        fireEvent.dragOver(zona, { dataTransfer: { files: [txt], dropEffect: 'none' } });
+        expect(zona).toHaveClass('is-dragging');
+        expect(zona).toHaveTextContent('Suelta el PDF para adjuntarlo');
+        fireEvent.drop(zona, { dataTransfer: { files: [txt] } });
+        expect(zona).not.toHaveClass('is-dragging');
+        expect(await screen.findByText(/Solo se permiten archivos en formato PDF/i)).toBeInTheDocument();
+
+        const pdf = new File(['%PDF-1.4'], 'cv_arrastrado.pdf', { type: 'application/pdf' });
+        fireEvent.dragEnter(zona, { dataTransfer: { files: [pdf], dropEffect: 'none' } });
+        fireEvent.dragLeave(zona, { relatedTarget: document.body });
+        expect(zona).not.toHaveClass('is-dragging');
+        fireEvent.drop(zona, { dataTransfer: { files: [pdf] } });
+        expect(await screen.findByText(/cv_arrastrado\.pdf/)).toBeInTheDocument();
+        expect(screen.queryByText(/Solo se permiten archivos en formato PDF/i)).not.toBeInTheDocument();
     });
 });
