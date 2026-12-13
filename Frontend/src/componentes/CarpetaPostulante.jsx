@@ -54,6 +54,16 @@ const mensajeErrorCarpeta = (error, porDefecto) => {
     return error?.response?.data?.message || porDefecto;
 };
 
+// El backend entrega fechaNacimiento como LocalDate "AAAA-MM-DD". Se arma a mano para
+// que no se corra un día por la zona horaria (new Date('1995-05-15') es UTC).
+const formatearFechaNacimiento = (valor) => {
+    if (!valor) return '';
+    const partes = String(valor).slice(0, 10).split('-');
+    if (partes.length !== 3) return String(valor);
+    const [anio, mes, dia] = partes;
+    return `${dia}-${mes}-${anio}`;
+};
+
 const inicialesFallback = (nombre) => {
     if (!nombre) return 'AC';
     const partes = nombre.trim().split(' ');
@@ -132,19 +142,47 @@ const CarpetaPostulante = ({
 
     const solicitudPrincipal = solicitudActual || historialSolicitudes[0] || null;
 
-    const perfil = useMemo(() => {
-        return {
-            id: candidato?.id ?? solicitudPrincipal?.candidatoId ?? null,
-            nombre: candidato?.nombre || solicitudPrincipal?.nombreCandidato || 'Postulante',
-            rut: candidato?.rut || solicitudPrincipal?.rutCandidato || 'No registrado',
-            correo: candidato?.correo || solicitudPrincipal?.correoCandidato || 'No registrado',
-            telefono: candidato?.telefono || solicitudPrincipal?.telefonoCandidato || 'No registrado',
-            fechaNacimiento: candidato?.fechaNacimiento || 'No registrada',
-            familiaCargo: candidato?.familiaCargo || solicitudPrincipal?.familiaCargo || 'General',
-            cargoPostulacion: candidato?.cargoPostulacion || solicitudPrincipal?.cargo || 'Sin cargo especificado',
-            urlCv: candidato?.urlCv || solicitudPrincipal?.urlCv || ''
+    // Desde la Bandeja/Mis Casos la carpeta se abre solo con la solicitud, y
+    // SolicitudResponseDTO no trae correo, teléfono ni fecha de nacimiento.
+    // Esos datos viven en la tabla candidato: se piden a GET /api/candidatos/{id}.
+    const candidatoIdPerfil = candidato?.id ?? solicitudPrincipal?.candidatoId ?? null;
+    const faltanDatosContacto = !candidato?.correo || !candidato?.telefono || !candidato?.fechaNacimiento;
+    const [candidatoBackend, setCandidatoBackend] = useState(null);
+
+    useEffect(() => {
+        if (!candidatoIdPerfil || !faltanDatosContacto) return undefined;
+        let activo = true;
+
+        api.get(`/candidatos/${candidatoIdPerfil}`)
+            .then((res) => {
+                if (activo && res?.data) setCandidatoBackend(res.data);
+            })
+            .catch(() => {
+                // Sin permiso o candidato inexistente: se mantiene "No registrado".
+                if (activo) setCandidatoBackend(null);
+            });
+
+        return () => {
+            activo = false;
         };
-    }, [candidato, solicitudPrincipal]);
+    }, [candidatoIdPerfil, faltanDatosContacto]);
+
+    const perfil = useMemo(() => {
+        const datos = { ...(candidatoBackend || {}), ...(candidato || {}) };
+        const elegir = (...valores) => valores.find((v) => v !== null && v !== undefined && String(v).trim() !== '');
+        return {
+            id: candidatoIdPerfil,
+            nombre: elegir(datos.nombre, solicitudPrincipal?.nombreCandidato) || 'Postulante',
+            rut: elegir(datos.rut, solicitudPrincipal?.rutCandidato) || 'No registrado',
+            correo: elegir(datos.correo, candidatoBackend?.correo, solicitudPrincipal?.correoCandidato) || 'No registrado',
+            telefono: elegir(datos.telefono, candidatoBackend?.telefono, solicitudPrincipal?.telefonoCandidato) || 'No registrado',
+            fechaNacimiento:
+                formatearFechaNacimiento(elegir(datos.fechaNacimiento, candidatoBackend?.fechaNacimiento)) || 'No registrada',
+            familiaCargo: elegir(datos.familiaCargo, solicitudPrincipal?.familiaCargo) || 'General',
+            cargoPostulacion: elegir(datos.cargoPostulacion, solicitudPrincipal?.cargo) || 'Sin cargo especificado',
+            urlCv: elegir(datos.urlCv, solicitudPrincipal?.urlCv) || ''
+        };
+    }, [candidato, candidatoBackend, candidatoIdPerfil, solicitudPrincipal]);
 
     useEffect(() => {
         if (!solicitudPrincipal?.id) return;
